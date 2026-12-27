@@ -34,8 +34,8 @@ Close the phone app: DeskDot has to hold the panel's connection.
 
 ## Install
 
-1. Install DeskDot by following its own instructions.
-2. Copy `plugins/homelab.py` into DeskDot's `plugins/` folder and restart it.
+1. Install DeskDot by following [its own instructions](https://github.com/shivpatel2468/idotmatrix#readme).
+2. Download [`homelab.py`](https://raw.githubusercontent.com/izkprt/idotmatrix-homelab/main/plugins/homelab.py) and copy it into DeskDot's `plugins/` folder and restart it.
 3. In the DeskDot studio, open **Homelab Status**, **Homelab Internet** and **Homelab Clock** and set the Uptime Kuma address
    (`http://kuma.local:3001`) and the status page slug (the part after `/status/`).
 4. Add the screens to the playlist and press play.
@@ -102,7 +102,8 @@ The DeskDot studio has no login. Keep it on `127.0.0.1` or a network you trust.
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+You do not need a panel: DeskDot has a simulator. See [CONTRIBUTING.md](CONTRIBUTING.md), or
+[open an issue](https://github.com/izkprt/idotmatrix-homelab/issues/new/choose).
 
 ## Credits
 

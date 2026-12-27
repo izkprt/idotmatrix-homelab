@@ -34,8 +34,8 @@ Feche o app do celular: quem precisa ficar conectado à tela é o DeskDot.
 
 ## Instalar
 
-1. Instale o DeskDot seguindo as instruções dele.
-2. Copie `plugins/homelab.py` para a pasta `plugins/` do DeskDot e reinicie.
+1. Instale o DeskDot seguindo [as instruções dele](https://github.com/shivpatel2468/idotmatrix#readme).
+2. Baixe o [`homelab.py`](https://raw.githubusercontent.com/izkprt/idotmatrix-homelab/main/plugins/homelab.py) e copie para a pasta `plugins/` do DeskDot e reinicie.
 3. No painel do DeskDot, abra **Homelab Status**, **Homelab Internet** e **Homelab Clock** e preencha o endereço do Uptime Kuma
    (`http://kuma.local:3001`), o slug da página (a parte depois de `/status/`) e o idioma.
 4. Coloque as telas na playlist e dê play.
@@ -103,7 +103,8 @@ O painel do DeskDot não tem login. Deixe em `127.0.0.1` ou numa rede em que voc
 
 ## Contribuir
 
-Veja o [CONTRIBUTING.md](CONTRIBUTING.md) (em inglês; issues em português são bem-vindas).
+Não precisa ter o painel: o DeskDot tem um simulador. Veja o [CONTRIBUTING.md](CONTRIBUTING.md) (em inglês) ou
+[abra uma issue](https://github.com/izkprt/idotmatrix-homelab/issues/new/choose), em português se preferir.
 
 ## Créditos
 
