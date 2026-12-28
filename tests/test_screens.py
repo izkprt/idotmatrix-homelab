@@ -56,6 +56,7 @@ from scenes import (
     lately,
     library,
     load,
+    moved,
     picture,
     qbittorrent,
     release,
@@ -461,7 +462,7 @@ class NewVersion(unittest.TestCase):
             panel, studio = self.told(self.status(release(tag)))
             self.assertEqual(panel, [4, 5, 6, 7], "half of the time it still says that all is ok")
             self.assertTrue(studio.startswith(tag.strip("v")), studio)
-        for tag in (f"v{plugin.VERSION}", "v1.0.0", "v0.99.99", "v9.9.9-rc1", "nightly", "", None, 9, ["v9.9.9"]):
+        for tag in (f"v{plugin.VERSION}", "v1.0.0", "v0.99.99", "v9.9.9-rc1", "nightly", "", "v9.9.9/x"):
             self.assertEqual(self.told(self.status(release(tag))), ([], ""), tag)
 
     def test_what_is_wrong_comes_first(self):
@@ -493,7 +494,8 @@ class NewVersion(unittest.TestCase):
         self.assertEqual((self.times_asked(s), self.told(s)), (1, ([], "")))
 
     def test_without_an_answer_it_says_nothing_and_tries_again(self):
-        for error in (403, 404, 500, httpx.ConnectError("no internet"), httpx.ReadTimeout("slow"), ValueError("html")):
+        elsewhere = moved("https://github.com/izkprt/idotmatrix-homelab/releases")[plugin.providers.RELEASE]
+        for error in (200, 403, 404, 429, 500, httpx.ConnectError("no internet"), httpx.ReadTimeout("slow"), elsewhere):
             s = self.status({plugin.providers.RELEASE: error})
             self.assertEqual((self.told(s), s.ask("status")), (([], ""), {}), error)
             s.later(60)

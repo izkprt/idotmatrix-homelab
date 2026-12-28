@@ -29,7 +29,8 @@ NUMBERS = Path("/var/lib/homelab-screens/numbers")  # where the installer puts t
 TEXT = {
     "en": {
         "version": "Screens v{}{}, DeskDot {}, {}",
-        "newest": " (the newest)", "new": " (v{} is out: to update, run the installer again)",
+        "newest": " (the newest)", "unknown": " (GitHub did not say if there is a newer one)",
+        "new": " (v{} is out: to update, run the installer again)",
         "connected": "panel connected", "sim": "simulated panel", "lost": "the panel is not connected",
         "kuma": "Uptime Kuma: ok, {} monitors",
         "sends": "Server {}: ok, {} ago", "silent": "Server {}: it stopped sending {} ago", "server": "Server {}: {}",
@@ -40,7 +41,8 @@ TEXT = {
     },
     "pt": {
         "version": "Telas v{}{}, DeskDot {}, {}",
-        "newest": " (a mais nova)", "new": " (saiu a v{}: para atualizar, rode o instalador de novo)",
+        "newest": " (a mais nova)", "unknown": " (o GitHub não disse se há uma mais nova)",
+        "new": " (saiu a v{}: para atualizar, rode o instalador de novo)",
         "connected": "painel conectado", "sim": "painel simulado", "lost": "o painel não está conectado",
         "kuma": "Uptime Kuma: ok, {} monitores",
         "sends": "Servidor {}: ok, há {}", "silent": "Servidor {}: parou de enviar há {}", "server": "Servidor {}: {}",
@@ -155,7 +157,8 @@ async def report(engine: Any, lang: str) -> dict[str, Any]:
     await asyncio.gather(*map(read, [*shared.values(), *(p for app in apps for p in app.ctx.own.values())]))
 
     new = release.value
-    newest = "" if new is None else tr["new"].format(new) if new else tr["newest"]
+    unknown = tr["unknown"] if release.wanted else ""
+    newest = unknown if new is None else tr["new"].format(new) if new else tr["newest"]
     panel = engine.device.info
     state = "sim" if panel.kind == "sim" else "connected" if panel.status == "connected" else "lost"
     say(tr["version"], __version__, newest, deskdot_version, tr[state], wrong=state == "lost")

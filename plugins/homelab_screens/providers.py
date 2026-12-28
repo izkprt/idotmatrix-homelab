@@ -21,7 +21,8 @@ from . import __version__
 from .rules import BASELINE, DAY, DOWN, HOUR, PENDING, STALE_AFTER, SUSTAIN, is_number, real_disks
 from .texts import plain
 
-RELEASE = "https://api.github.com/repos/izkprt/idotmatrix-homelab/releases/latest"
+# it answers with the address of the newest one; the API of GitHub has a limit that the whole home shares
+RELEASE = "https://github.com/izkprt/idotmatrix-homelab/releases/latest"
 
 
 def explain(error: BaseException) -> str:
@@ -381,9 +382,9 @@ class SpeedProvider(AddressProvider):
         return parse_speed(r.json()) or self.value or {}  # a failed test keeps the last good one, until it is too old
 
 
-def newer(tag: Any) -> str:
+def newer(tag: str) -> str:
     """The version in this tag of a release, or "" when it is not newer than these screens."""
-    found = re.fullmatch(r"v?(\d{1,3})\.(\d{1,3})\.(\d{1,3})", tag) if isinstance(tag, str) else None
+    found = re.fullmatch(r"v?(\d{1,3})\.(\d{1,3})\.(\d{1,3})", tag)
     version = tuple(map(int, found.groups())) if found else ()
     return ".".join(map(str, version)) if version > tuple(map(int, __version__.split("."))) else ""
 
@@ -410,11 +411,13 @@ class ReleaseProvider(Provider[str | None]):
             return known
         self.next = time.time() + HOUR
         try:
-            r = await self.hub.http.get(RELEASE, headers={"Accept": "application/vnd.github+json"})
-            r.raise_for_status()
-            known = newer(r.json()["tag_name"])
-        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+            r = await self.hub.http.get(RELEASE, follow_redirects=False)
+        except httpx.HTTPError:
             return known  # nobody needs to hear about this one: it tries again in an hour
+        _, found, tag = r.headers.get("location", "").partition("/releases/tag/")
+        if not found:
+            return known
+        known = newer(tag)
         self.next = time.time() + DAY
         return known
 

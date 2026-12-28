@@ -121,7 +121,12 @@ def adguard(blocked, total):
 
 def release(tag):
     """What GitHub says about the newest version of these screens."""
-    return {providers.RELEASE: {"tag_name": tag, "prerelease": False}}
+    return moved(f"https://github.com/izkprt/idotmatrix-homelab/releases/tag/{tag}")
+
+
+def moved(address):
+    """GitHub answers with the address of the newest release."""
+    return {providers.RELEASE: httpx.Response(302, headers={"Location": address})}
 
 
 def failing(answers, error):
@@ -181,11 +186,14 @@ class Screen:
         with self._clock():
             asyncio.run(self._fetch())
 
-    async def _get(self, url, headers=None):
+    async def _get(self, url, headers=None, follow_redirects=True):
         self.asked.append(url)
-        answer = self.web[url] if url in self.web or url != providers.RELEASE else {"tag_name": f"v{VERSION}"}
+        answer = {**release(f"v{VERSION}"), **self.web}[url]
         if isinstance(answer, Exception):
             raise answer
+        if isinstance(answer, httpx.Response):
+            assert not follow_redirects, "it would download a whole page"
+            return answer
         code = answer if isinstance(answer, int) else 200
         return httpx.Response(code, json=answer, request=httpx.Request("GET", url))
 

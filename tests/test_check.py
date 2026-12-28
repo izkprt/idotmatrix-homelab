@@ -48,11 +48,13 @@ class House:
             _make_settings=lambda name, own: REGISTRY[name].Settings(**{**self.apps.get(name, {}), **(own or {})}),
         )
 
-    async def _get(self, url, headers=None):
+    async def _get(self, url, headers=None, follow_redirects=True):
         self.asked.append(url)
         answer = self.web.get(url, 404)
         if isinstance(answer, Exception):
             raise answer
+        if isinstance(answer, httpx.Response):
+            return answer
         code = answer if isinstance(answer, int) else 200
         return httpx.Response(code, json=answer, request=httpx.Request("GET", url))
 
@@ -208,7 +210,10 @@ class Check(unittest.TestCase):
             self.assertEqual((wrong, [x for x in lines if x.startswith("!")]), (len(told), told))
 
     def test_versions(self):
-        for answer, said in ((release("v99.0.0"), "(v99.0.0 is out: "), ({providers.RELEASE: 403}, f"v{VERSION}, ")):
+        for answer, said in (
+            (release("v99.0.0"), "(v99.0.0 is out: "),
+            ({providers.RELEASE: 403}, f"v{VERSION} (GitHub did not"),
+        ):
             for playlist in ("status",), ():
                 self.assertIn(said, House(self, web=answer, playlist=playlist).check()[0][0])
         house = House(self, playlist=("status",), homelab_status={**KUMA, "updates": False})

@@ -183,7 +183,8 @@ class Box:
         self.write(
             "app/deskdot.toml", f'device = "sim"\nhost = "127.0.0.1"\nlan_handover = false\nport = {self.port}\n'
         )
-        self.write("app/data/state.json", json.dumps({"apps": settings or {}}))
+        # GitHub only answers 60 questions an hour to each home, and every DeskDot asks about its own updates
+        self.write("app/data/state.json", json.dumps({"apps": settings or {}, "updates": {"auto_check": False}}))
         self.write("app/deskdot", f'#!/bin/sh\nexec "{sys.executable}" -W ignore -m deskdot "$@"\n').chmod(0o755)
         self.write("app/python", f'#!/bin/sh\nexec "{sys.executable}" "$@"\n').chmod(0o755)
         self.write("service/LoadState", "loaded\n")
