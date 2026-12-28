@@ -504,6 +504,17 @@ class OnAServer(Install):
             self.assertFalse((box.root / folder / "homelab-screens").exists(), folder)
         self.assertEqual(box.screens()["host"]["path"], "data/host.json")
 
+    def test_suggests_the_backups_of_proxmox_only_if_there_are_any(self):
+        """An empty folder would show as a backup that was never made, in red."""
+        for file, suggested in ((None, ""), ("dump.log", ""), ("vm.vma.zst", "/var/lib/vz/dump/*.zst")):
+            with self.subTest(file):
+                box = Box(self)
+                if file:
+                    box.write(f"var/lib/vz/dump/{file}")
+                self.failed(box.install("server", lang="en", panel="panel"))
+                saved = box.read("etc/homelab-screens/server.conf").split("BACKUPS=")[1].strip()
+                self.assertEqual(saved.replace(str(box.root), ""), suggested)
+
     def test_disks_of_a_real_machine(self):
         box = Box(self)
         box.tool("apt-get", 'echo "$*" >> "$BOX/apt"; [ -f "$BOX/net" ] && ln -sf /bin/true "$BOX/bin/smartctl"')

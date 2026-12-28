@@ -388,7 +388,8 @@ install_server() {
   NAME=$(printf '%s' "$ANSWER" | tr '[:upper:]' '[:lower:]')
   valid_name "$NAME" || die "Use up to 20 letters, numbers and dashes." "Use até 20 letras, números e traços."
   BACKUPS=$(saved BACKUPS server)
-  [ -n "$BACKUPS" ] || [ -f "$CONF/server.conf" ] || [ ! -d /var/lib/vz/dump ] || BACKUPS='/var/lib/vz/dump/*.zst'
+  # on Proxmox, only if it has any: with no file, the screen would say that there was never a backup
+  if [ ! -f "$CONF/server.conf" ] && ls /var/lib/vz/dump/*.zst > /dev/null 2>&1; then BACKUPS='/var/lib/vz/dump/*.zst'; fi
   ask HOMELAB_BACKUPS "Backup files, to show when the last one was made (- = none)" \
     "Arquivos de backup, para mostrar quando foi o último (- = nenhum)" "${BACKUPS:--}"
   BACKUPS=${ANSWER#-}
