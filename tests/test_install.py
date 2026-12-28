@@ -5,6 +5,7 @@ import io
 import json
 import os
 import pty
+import random
 import re
 import shutil
 import signal
@@ -99,6 +100,23 @@ class Kuma(BaseHTTPRequestHandler):
         pass
 
 
+def reserve_port(test):
+    """For DeskDot. No other test takes it while DeskDot restarts: the same number in UDP stays with this one."""
+    while True:
+        port = random.randrange(20000, 32768)  # from there on, Linux gives them to anyone
+        mine, free = socket.socket(type=socket.SOCK_DGRAM), socket.socket()
+        try:
+            mine.bind(("127.0.0.1", port))
+            free.bind(("127.0.0.1", port))
+        except OSError:
+            mine.close()
+            continue
+        finally:
+            free.close()
+        test.addCleanup(mine.close)
+        return port
+
+
 class Box:
     """A machine. `machine` is another one, when this is a server that sends to it."""
 
@@ -174,9 +192,7 @@ class Box:
 
     def with_deskdot(self, test, settings=None):
         """DeskDot as a service, on a simulated panel."""
-        with socket.socket() as free:
-            free.bind(("127.0.0.1", 0))
-            self.port = free.getsockname()[1]
+        self.port = reserve_port(test)
         app = self.root / "app"
         (app / "plugins").mkdir(parents=True)
         self.write("app/plugins/other.py")
