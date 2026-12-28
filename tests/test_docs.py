@@ -9,7 +9,7 @@ from PIL import Image
 
 from deskdot.engine.app import REGISTRY
 from deskdot.gfx import Frame
-from plugin import ROOT
+from plugin import ROOT, VERSION
 from scenes import DOCS, LANGUAGES, docs_picture
 
 GUIDES = ("README.md", "README.pt-BR.md", "CONTRIBUTING.md")
@@ -63,8 +63,9 @@ class Guides(unittest.TestCase):
     def test_settings_named_in_the_guide_exist(self):
         titles = {f.title for name in REGISTRY if name.startswith("homelab_")
                   for f in REGISTRY[name].Settings.model_fields.values()}  # fmt: skip
-        for title in ("Server name", "Hold the panel for"):
-            self.assertIn(f"**{title}**", text("README.md"))
+        for title in ("Server name", "Hold the panel for", "Tell when these screens have a new version"):
+            for guide in GUIDES[:2]:
+                self.assertIn(f"**{title}**", text(guide))
             self.assertTrue([t for t in titles if t and t.startswith(title)], title)
 
     def test_the_example_screen_works(self):
@@ -88,6 +89,9 @@ class Installer(unittest.TestCase):
         for guide in GUIDES[:2]:
             used = set(re.findall(r"install\.sh \| sudo sh -s (\w+)|\| sudo sh -s (\w+)", text(guide)))
             self.assertEqual({a or b for a, b in used}, {"server", "remove"}, guide)
+
+    def test_the_screens_and_the_installer_are_the_same_version(self):
+        self.assertIn(f"\nVERSION=v{VERSION} ", text("install.sh"))
 
     def test_every_downloaded_file_is_in_the_project(self):
         script = text("install.sh")

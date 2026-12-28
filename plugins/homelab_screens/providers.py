@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import time
 from base64 import b64encode
 from collections import deque
@@ -16,8 +17,11 @@ import httpx
 
 from deskdot.providers.base import Provider
 
-from .rules import DOWN, PENDING, STALE_AFTER, is_number, real_disks
+from . import __version__
+from .rules import DAY, DOWN, HOUR, PENDING, STALE_AFTER, is_number, real_disks
 from .texts import plain
+
+RELEASE = "https://api.github.com/repos/izkprt/idotmatrix-homelab/releases/latest"
 
 
 def explain(error: BaseException) -> str:
@@ -375,6 +379,44 @@ class SpeedProvider(AddressProvider):
         return parse_speed(r.json()) or self.value or {}  # a failed test keeps the last good one, until it is too old
 
 
+def newer(tag: Any) -> str:
+    """The version in this tag of a release, or "" when it is not newer than these screens."""
+    found = re.fullmatch(r"v?(\d{1,3})\.(\d{1,3})\.(\d{1,3})", tag) if isinstance(tag, str) else None
+    version = tuple(map(int, found.groups())) if found else ()
+    return ".".join(map(str, version)) if version > tuple(map(int, __version__.split("."))) else ""
+
+
+class ReleaseProvider(Provider[str]):
+    """The newest version of these screens, or "". It asks GitHub once a day, and only if the screen wants to know."""
+
+    name = "homelab_release"
+    interval = HOUR  # how often it looks at the clock
+
+    def __init__(self, hub: Any) -> None:
+        super().__init__(hub)
+        self.wanted = False
+        self.next = 0.0
+
+    def want(self, wanted: bool) -> None:
+        if wanted and not self.wanted:
+            self.refresh()
+        self.wanted = wanted
+
+    async def fetch(self) -> str:
+        known = self.value or ""
+        if not self.wanted or time.time() < self.next:
+            return known
+        self.next = time.time() + HOUR
+        try:
+            r = await self.hub.http.get(RELEASE, headers={"Accept": "application/vnd.github+json"})
+            r.raise_for_status()
+            known = newer(r.json()["tag_name"])
+        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+            return known  # nobody needs to hear about this one: it tries again in an hour
+        self.next = time.time() + DAY
+        return known
+
+
 ALL = (
     KumaProvider,
     HostProvider,
@@ -383,4 +425,5 @@ ALL = (
     LibraryProvider,
     AdguardProvider,
     SpeedProvider,
+    ReleaseProvider,
 )

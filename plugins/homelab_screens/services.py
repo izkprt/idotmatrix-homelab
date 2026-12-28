@@ -27,6 +27,9 @@ class StatusSettings(KumaSettings):
         title="Warn about certificates (days before)",
         description="0 = never. Needs Show Certificate Expiry in the Kuma status page",
     )
+    updates: bool = Field(
+        True, title="Tell when these screens have a new version", description="Asks GitHub once a day. It never updates"
+    )
 
 
 class InternetSettings(KumaSettings):
@@ -47,6 +50,21 @@ class HomelabStatus(AlertApp, KumaApp):
     icon = "server"
     category = "data"
     Settings = StatusSettings
+    uses = ("homelab_kuma", "homelab_release")
+
+    def on_start(self) -> None:
+        super().on_start()
+        p = self.provider("homelab_release")
+        if p is not None:
+            p.want(self.settings.updates)
+
+    def new_version(self) -> str:
+        p = self.provider("homelab_release")
+        return (p.value or "") if p is not None and self.settings.updates else ""
+
+    def status(self) -> dict[str, Any]:
+        new = self.new_version()
+        return {**super().status(), **({"new version": f"{new}, see To update in the README"} if new else {})}
 
     def down(self) -> list[dict[str, Any]]:
         return [m for m in self.monitors() or [] if m["status"] == DOWN]
@@ -81,6 +99,8 @@ class HomelabStatus(AlertApp, KumaApp):
                 draw_marquee(f, m["name"], t % 8 - 3, 1, 19, 30, AMBER, speed=8.0)
         elif MAINTENANCE in found:
             self.message(f, "maint", BLUE, y=19)
+        elif t % 8 >= 4 and (new := self.new_version()):
+            f.text_center(19, self.tr["new"] if t % 8 < 6 else f"V{new}", BLUE)
         else:
             self.message(f, "ok", GREEN, y=19)
 

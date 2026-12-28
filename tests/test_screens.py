@@ -27,10 +27,12 @@ from scenes import (
     KUMA,
     LANGUAGES,
     LATE,
+    MAINTENANCE,
     MOVIE,
     NET,
     NEWS,
     ONE,
+    PENDING,
     QBIT,
     SCENES,
     SHEET,
@@ -52,6 +54,7 @@ from scenes import (
     load,
     picture,
     qbittorrent,
+    release,
     sheet,
     speedtest,
     speedtest_v1,
@@ -290,6 +293,70 @@ class Status(unittest.TestCase):
         self.assertTrue(same(certificates(7, 0), fine, cert_days=0))
         self.assertTrue(same(certificates(9, 3), certificates(3, 60)), "the first to end comes first")
         self.assertFalse(Screen("homelab_status", web=certificates(1), **KUMA).ask("wants_focus"))
+
+
+class NewVersion(unittest.TestCase):
+    """Homelab Status says when these screens have a new version."""
+
+    def status(self, answer, web=ALL_UP, **setup):
+        return Screen("homelab_status", web={**web, **answer}, **KUMA, **setup)
+
+    def told(self, s):
+        """Is it on the panel? And what does the studio say?"""
+        fine = Screen("homelab_status", web=s.web, updates=False, **KUMA)
+        panel = [t for t in range(8) if (s.draw(t).px != fine.draw(t).px).any()]
+        return panel, s.ask("status").get("new version", "")
+
+    def times_asked(self, s):
+        return s.asked.count(plugin.providers.RELEASE)
+
+    def test_only_a_newer_one(self):
+        now = tuple(map(int, plugin.VERSION.split(".")))
+        for tag in (f"v{now[0]}.{now[1]}.{now[2] + 1}", f"v{now[0]}.{now[1] + 10}.0", f"{now[0] + 1}.0.0"):
+            panel, studio = self.told(self.status(release(tag)))
+            self.assertEqual(panel, [4, 5, 6, 7], "half of the time it still says that all is ok")
+            self.assertTrue(studio.startswith(tag.strip("v")), studio)
+        for tag in (f"v{plugin.VERSION}", "v1.0.0", "v0.99.99", "v9.9.9-rc1", "nightly", "", None, 9, ["v9.9.9"]):
+            self.assertEqual(self.told(self.status(release(tag))), ([], ""), tag)
+
+    def test_what_is_wrong_comes_first(self):
+        for web in (kuma(("A", DOWN)), kuma(("A", PENDING)), kuma(("A", MAINTENANCE)), certificates(5)):
+            self.assertEqual(self.told(self.status(release("v9.9.9"), web))[0], [])
+        s = self.status(release("v9.9.9"))
+        self.assertFalse(s.ask("wants_focus"), "it never takes over the panel")
+
+    def test_once_a_day(self):
+        s = self.status(release("v9.9.9"))
+        for _ in range(23):
+            s.later(3600)
+        self.assertEqual(self.times_asked(s), 1)
+        s.later(3600, {**ALL_UP, **release("v9.10.0")})
+        self.assertEqual(self.times_asked(s), 2)
+        self.assertTrue(self.told(s)[1].startswith("9.10.0"))
+
+    def test_turned_off_it_asks_nothing(self):
+        s = self.status(release("v9.9.9"), updates=False)
+        s.later(3 * DAY)
+        self.assertEqual((self.times_asked(s), self.told(s)), (0, ([], "")))
+        s.app.settings.updates = True
+        s.ask("on_settings")
+        s.later(1)
+        self.assertEqual(self.times_asked(s), 1)
+        s.app.settings.updates = False
+        s.ask("on_settings")
+        s.later(3 * DAY)
+        self.assertEqual((self.times_asked(s), self.told(s)), (1, ([], "")))
+
+    def test_without_an_answer_it_says_nothing_and_tries_again(self):
+        for error in (403, 404, 500, httpx.ConnectError("no internet"), httpx.ReadTimeout("slow"), ValueError("html")):
+            s = self.status({plugin.providers.RELEASE: error})
+            self.assertEqual((self.told(s), s.ask("status")), (([], ""), {}), error)
+            s.later(60)
+            self.assertEqual(self.times_asked(s), 1, "not again right away")
+            s.later(3600, {**ALL_UP, **release("v9.9.9")})
+            self.assertTrue(self.told(s)[1])
+            s.later(DAY, {**ALL_UP, plugin.providers.RELEASE: error})
+            self.assertTrue(self.told(s)[1], "what it already knows stays")
 
 
 class Reasons(unittest.TestCase):

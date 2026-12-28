@@ -17,7 +17,7 @@ from PIL import Image
 
 from deskdot.engine.app import REGISTRY
 from deskdot.gfx import Frame
-from plugin import ROOT, providers
+from plugin import ROOT, VERSION, providers
 
 NOW = 1_800_000_000.0
 DAY = 24 * 3600
@@ -119,6 +119,11 @@ def adguard(blocked, total):
     return {"http://adguard/control/stats?recent=86400000": answer}
 
 
+def release(tag):
+    """What GitHub says about the newest version of these screens."""
+    return {providers.RELEASE: {"tag_name": tag, "prerelease": False}}
+
+
 def failing(answers, error):
     """The same addresses, all answering with an HTTP error code or an exception."""
     return dict.fromkeys(answers, error)
@@ -149,7 +154,7 @@ class Screen:
     expected = (httpx.HTTPError, httpx.InvalidURL, ValueError)  # when reading; DeskDot itself forgives any error
 
     def __init__(self, app, web=None, files=None, weather=None, silent=0.0, common=None, **settings):
-        self.web, self.files = web or {}, files or {}
+        self.web, self.files, self.asked = web or {}, files or {}, []
         hub = SimpleNamespace(http=SimpleNamespace(get=self._get))
         cls = REGISTRY[app]
         self.providers = {p.name: p(hub) for p in providers.ALL if p.name in cls.uses}
@@ -177,7 +182,8 @@ class Screen:
             asyncio.run(self._fetch())
 
     async def _get(self, url, headers=None):
-        answer = self.web[url]
+        self.asked.append(url)
+        answer = self.web[url] if url in self.web or url != providers.RELEASE else {"tag_name": f"v{VERSION}"}
         if isinstance(answer, Exception):
             raise answer
         code = answer if isinstance(answer, int) else 200
@@ -261,6 +267,8 @@ SCENES = {
     "status, maintenance": (0, "homelab_status", dict(web=kuma(("A", UP), ("B", MAINTENANCE)), **KUMA)),
     "status, certificate": (0, "homelab_status", dict(web=certificates(60, 5, ""), **KUMA)),
     "status, whose certificate": (3, "homelab_status", dict(web=certificates(60, 5, ""), **KUMA)),
+    "status, new version": (4, "homelab_status", dict(web={**ALL_UP, **release("v9.8.7")}, **KUMA)),
+    "status, which version": (6, "homelab_status", dict(web={**ALL_UP, **release("v9.8.7")}, **KUMA)),
     "status, no address": (0, "homelab_status", {}),
     "status, Kuma fails": (0, "homelab_status", dict(web=failing(ALL_UP, TIMEOUT), **KUMA)),
     "status, old data": (0, "homelab_status", dict(web=ALL_UP, silent=121, **KUMA)),

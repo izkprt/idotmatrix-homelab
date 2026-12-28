@@ -49,9 +49,11 @@ Your phone can also be warned [when a disk gets worse](#phone-alert-optional).
 | AdGuard Home | total and blocked requests of the last 24 hours | 1 min |
 | Speedtest Tracker | its last result; the screen does not start a test | 5 min |
 | Open-Meteo | the weather, which DeskDot asks for | 10 min |
+| GitHub | the number of the newest version of these screens | 24 h |
 
-The screens only read, and only while one that needs that source is in use. Nothing is changed in your services. The weather
-is the only source outside your network: set your city in DeskDot, or it finds the place by your IP address with ip-api.com.
+The screens only read, and only while one that needs that source is in use. Nothing is changed in your services. Only the
+weather and the new version come from outside your network. For the weather, set your city in DeskDot, or it finds the place
+by your IP address with ip-api.com. The new version can be [turned off](#install).
 
 ## You need
 
@@ -78,6 +80,9 @@ work there, it puts back what you had. As root on a machine without `sudo`, use 
 
 **To update**, run the same line again. Your settings are kept. **To remove** the screens, end it with
 `| sudo sh -s remove`.
+
+**New versions**: when all is well, Homelab Status shows `NEW` and the number of the version. It never updates by
+itself. To stop asking GitHub, turn off **Tell when these screens have a new version** in its settings.
 
 **To read it before running it**: `curl -fsSLO https://github.com/izkprt/idotmatrix-homelab/releases/latest/download/install.sh`, then
 `less install.sh` and `sudo sh install.sh`.

@@ -9,4 +9,5 @@ ROOT = Path(__file__).parents[1]
 if load_plugins(ROOT / "plugins") != ["homelab"]:
     raise ImportError("the plugin did not load, see the log above")
 
+from homelab_screens import __version__ as VERSION  # noqa: E402, F401
 from homelab_screens import draw, providers, rules, texts  # noqa: E402, F401

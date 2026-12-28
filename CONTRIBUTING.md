@@ -95,5 +95,7 @@ Ideas that would help: more languages, other download clients or media servers, 
 
 ## A release
 
-`install.sh` downloads the files of its own version, so set `VERSION` in it to the new tag. The release needs `install.sh`, the
-three files of `scripts/` and `homelab.zip`, made with `git archive --format=zip -o homelab.zip HEAD:plugins`.
+`install.sh` downloads the files of its own version, so set `VERSION` in it to the new tag, and `__version__` in
+`plugins/homelab_screens/__init__.py` to the same number: the screens compare it with the newest release. The release needs
+`install.sh`, the three files of `scripts/` and `homelab.zip`, made with
+`git archive --format=zip -o homelab.zip HEAD:plugins`.

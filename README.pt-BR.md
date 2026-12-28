@@ -49,9 +49,11 @@ Seu celular também pode ser avisado [quando um disco piora](#aviso-no-celular-o
 | AdGuard Home | total de consultas e quantas bloqueou nas últimas 24 horas | 1 min |
 | Speedtest Tracker | o último resultado; a tela não inicia um teste | 5 min |
 | Open-Meteo | o clima, que o DeskDot consulta | 10 min |
+| GitHub | o número da versão mais nova destas telas | 24 h |
 
-As telas só leem, e só enquanto uma que precisa daquela fonte está em uso. Nada muda nos seus serviços. O clima é a única
-fonte fora da sua rede: escolha a cidade no DeskDot, ou ele descobre o lugar pelo seu endereço IP, com o ip-api.com.
+As telas só leem, e só enquanto uma que precisa daquela fonte está em uso. Nada muda nos seus serviços. Só o clima e a
+versão nova vêm de fora da sua rede. Para o clima, escolha a cidade no DeskDot, ou ele descobre o lugar pelo seu endereço
+IP, com o ip-api.com. A versão nova dá para [desligar](#instalar).
 
 ## Você precisa de
 
@@ -78,6 +80,9 @@ funcionarem ali, ele devolve o que você tinha. Como root, numa máquina sem `su
 
 **Para atualizar**, rode a mesma linha de novo. Suas configurações ficam. **Para remover** as telas, termine a linha com
 `| sudo sh -s remove`.
+
+**Versões novas**: quando está tudo bem, a Homelab Status mostra `NOVA` e o número da versão. Ela nunca atualiza sozinha.
+Para não consultar o GitHub, desligue **Tell when these screens have a new version** nos ajustes dela.
 
 **Para ler antes de rodar**: `curl -fsSLO https://github.com/izkprt/idotmatrix-homelab/releases/latest/download/install.sh`, depois
 `less install.sh` e `sudo sh install.sh`.

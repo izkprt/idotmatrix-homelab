@@ -10,6 +10,8 @@ They build on base.py (how a screen reads its data), draw.py, texts.py, rules.py
 
 from deskdot import providers as deskdot_providers
 
+__version__ = "1.5.1"  # the same as in install.sh; providers.py looks for a newer one
+
 from . import apps, clock, servers, services  # noqa: F401  # registers the screens
 from .providers import ALL
 
