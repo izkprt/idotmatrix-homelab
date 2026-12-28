@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 from typing import Any
+from weakref import WeakKeyDictionary
 
 from pydantic import Field
 
@@ -11,12 +12,13 @@ from deskdot.engine import App, AppSettings, Choice
 from deskdot.gfx import Frame
 
 from .draw import AMBER, BLUE, GREEN, GREY, RED, RGB, heading
-from .rules import DOWN, MAINTENANCE, PENDING, STALE_AFTER, UP, limits
+from .rules import DOWN, MAINTENANCE, PENDING, STALE_AFTER, TURN, UP, limits
 from .texts import TEXT, plain
 
 LANGUAGES = {"en": "English", "pt": "Portugues"}
 MAIN_LANGUAGE = Choice("en", LANGUAGES, title="Language of all Homelab screens")
 LANGUAGE = Choice("auto", {"auto": "Same as Homelab Status", **LANGUAGES}, title="Language")
+HOLD = Field(10, ge=0, le=1440, title="Hold the panel for (minutes)", description="0 = until it is solved")
 
 
 class HomelabSettings(AppSettings):
@@ -91,6 +93,57 @@ class HomelabApp(App):
         f.text_center(y, self.tr[key], color)
 
 
+class Turns:
+    """DeskDot shows the first screen that asks for the panel, so the ones with an alert take turns."""
+
+    def __init__(self) -> None:
+        self.screens: WeakKeyDictionary[AlertApp, None] = WeakKeyDictionary()
+        self.offer: tuple[AlertApp, AlertApp] | None = None  # (who gave its turn away, to whom)
+
+    def mine(self, screen: AlertApp) -> bool:
+        if screen not in self.screens:  # say no once, so that DeskDot also asks the next ones
+            self.screens[screen] = None
+            return False
+        if self.offer and self.offer[0] is screen:  # nobody took it: that one left the playlist
+            self.screens.pop(self.offer[1], None)
+        if self.offer and screen in self.offer:
+            self.offer = None
+        if not screen.insists():
+            return False
+        waiting = [s for s in self.screens if s.insists()]
+        turn = waiting[int(time.time() // TURN) % len(waiting)]
+        if turn is not screen and self.offer is None:
+            self.offer = (screen, turn)
+        return turn is screen
+
+
+class AlertApp(HomelabApp):
+    """Takes over the panel for a while when something is wrong. Its settings have `hold`, and maybe `takeover`."""
+
+    background = True
+
+    def __init__(self, *args: Any) -> None:
+        super().__init__(*args)
+        self.since: dict[Any, float] = {}  # alert -> when it was first seen
+
+    def alerts(self) -> set[Any] | None:
+        """What is wrong now. None = no news, so what was wrong may still be."""
+        raise NotImplementedError
+
+    def insists(self) -> bool:
+        """True while the newest alert is recent enough to hold the panel."""
+        if not getattr(self.settings, "takeover", True):
+            return False
+        now, found = time.time(), self.alerts()
+        if found is not None:
+            self.since = {a: self.since.get(a, now) for a in found}
+        hold = self.settings.hold * 60
+        return bool(found) and (not hold or now - max(self.since.values()) < hold)
+
+    def wants_focus(self) -> bool:
+        return self.ctx.shared("homelab_alerts", lambda *_: Turns()).mine(self)
+
+
 class KumaApp(HomelabApp):
     uses = ("homelab_kuma",)
     fps = 4.0
@@ -146,6 +199,10 @@ class HostApp(HomelabApp):
 
     def rows(self) -> tuple[tuple[str, str], ...]:
         return (("CPU", "cpu"), ("RAM", "ram"), (self.tr["disk"], "disk"), ("TMP", "temp"))
+
+    def silent(self) -> bool:
+        """No server is sending its numbers."""
+        return all(self.data(path) is None for _, path in self.hosts())
 
     def number(self, d: dict[str, Any], key: str) -> tuple[str, RGB]:
         """The text and its colour; `--` when the server does not send it."""

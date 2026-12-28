@@ -105,21 +105,36 @@ def lately(minutes=70, last=8, before=None, **now):
 class Screen:
     """A screen connected to its real providers, which read `web` (URL -> JSON, error code or exception) and `files`.
 
-    `silent` is how many seconds ago the data stopped arriving.
+    `silent` is how many seconds ago the data stopped arriving. `common` is what DeskDot keeps for all the screens.
     """
 
-    def __init__(self, app, web=None, files=None, weather=None, silent=0.0, **settings):
+    def __init__(self, app, web=None, files=None, weather=None, silent=0.0, common=None, **settings):
         self.web, self.files = web or {}, files or {}
         hub = SimpleNamespace(http=SimpleNamespace(get=self._get))
         cls = REGISTRY[app]
         self.providers = {p.name: p(hub) for p in providers.ALL if p.name in cls.uses}
         self.providers["weather"] = SimpleNamespace(value=weather, age=0.0, error=None)
-        self.app = cls(SimpleNamespace(provider=self.providers.__getitem__), cls.Settings(**settings))
+        self.common = common = {} if common is None else common
+
+        def shared(key, make):
+            if key not in common:
+                common[key] = make({}, None)
+            return common[key]
+
+        self.app = cls(SimpleNamespace(provider=self.providers.__getitem__, shared=shared), cls.Settings(**settings))
         self.at = NOW - silent
         with self._clock():
             self.app.on_start()
+            self.app.wants_focus()  # DeskDot asks before there is any data
             asyncio.run(self._fetch())
         self.at = NOW
+
+    def later(self, seconds, web=None, files=None):
+        """Time passes and the data, the same or new, arrives again."""
+        self.at += seconds
+        self.web, self.files = web or self.web, files or self.files
+        with self._clock():
+            asyncio.run(self._fetch())
 
     async def _get(self, url, headers=None):
         answer = self.web[url]

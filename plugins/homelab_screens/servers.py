@@ -11,7 +11,7 @@ from deskdot.engine import register
 from deskdot.gfx import Frame
 from deskdot.gfx.font import measure
 
-from .base import HomelabSettings, HostApp, HostsSettings, KumaApp, LimitSettings
+from .base import HOLD, AlertApp, HomelabSettings, HostApp, HostsSettings, KumaApp, LimitSettings
 from .draw import AMBER, BLUE, GREEN, GREY, RED, TRACK, WHITE, heading, large, short_age
 from .rules import DAY, UP, Disk, disk_color, disk_health, host_anomalies, ping_anomaly
 
@@ -27,6 +27,7 @@ class DisksSettings(HomelabSettings):
     title2: str = Field("B", max_length=8, title="Second server: name")
     path2: str = Field("", max_length=80, title="Second server: JSON file", description="Empty = only one server")
     takeover: bool = Field(True, title="Take over the panel when a disk is failing")
+    hold: int = HOLD
 
 
 @register
@@ -77,14 +78,13 @@ class HomelabHosts(HostApp):
 
 
 @register
-class HomelabDisks(HostApp):
+class HomelabDisks(AlertApp, HostApp):
     id = "homelab_disks"
     name = "Homelab Disks"
     description = "Health of every disk in %, by server. Takes over the panel when one is failing."
     icon = "hard-drive"
     category = "data"
     Settings = DisksSettings
-    background = True
     seconds = 5  # per page, when they do not fit together
 
     def hosts(self) -> list[tuple[str, str]]:
@@ -97,8 +97,16 @@ class HomelabDisks(HostApp):
         kinds = [d["type"] for d in disks]
         return [(k if kinds.count(k) == 1 else f"{k}{kinds[:i].count(k) + 1}", disks[i]) for i, k in enumerate(kinds)]
 
-    def wants_focus(self) -> bool:
-        return self.settings.takeover and any(disk_color(d) == RED for _, p in self.hosts() for _, d in self.disks(p))
+    def alerts(self) -> set[Any] | None:
+        """The failing disks. One that got worse is a new alert."""
+        if self.silent():
+            return None
+        found = [(path, label, d) for _, path in self.hosts() for label, d in self.disks(path)]
+        return {
+            (path, label, d.get("ok"), disk_health(d), d.get("new"), d.get("pending"))
+            for path, label, d in found
+            if disk_color(d) == RED
+        }
 
     def pages(self) -> list[list[tuple[str, list[tuple[str, Disk]]]]]:
         """[[(server, disks)]]: everything on one page when it fits, else four disks per page."""
@@ -139,17 +147,17 @@ class BackupsSettings(HomelabSettings):
     path2: str = Field("", max_length=80, title="Second server: JSON file", description="Empty = only one server")
     days: int = Field(8, ge=1, le=366, title="Late after (days)", description="8 suits a weekly backup, 2 a daily one")
     takeover: bool = Field(False, title="Take over the panel when a backup is late")
+    hold: int = HOLD
 
 
 @register
-class HomelabBackups(HostApp):
+class HomelabBackups(AlertApp, HostApp):
     id = "homelab_backups"
     name = "Homelab Backups"
     description = "How long ago each server made its last backup. Red when it is late."
     icon = "archive"
     category = "data"
     Settings = BackupsSettings
-    background = True
 
     def hosts(self) -> list[tuple[str, str]]:
         return [(title, path) for title, path in super().hosts() if path]
@@ -164,9 +172,9 @@ class HomelabBackups(HostApp):
     def late(self, age: float) -> bool:
         return age > self.settings.days * DAY
 
-    def wants_focus(self) -> bool:
-        ages = [self.age(path) for _, path in self.hosts()]
-        return self.settings.takeover and any(age is not None and self.late(age) for age in ages)
+    def alerts(self) -> set[Any] | None:
+        ages = {path: self.age(path) for _, path in self.hosts()}
+        return None if self.silent() else {path for path, age in ages.items() if age is not None and self.late(age)}
 
     def render(self, f: Frame, t: float) -> None:
         heading(f, 1, self.tr["backups"], BLUE)
@@ -185,10 +193,11 @@ class AnomalySettings(HostsSettings):
     url: str = Field("", max_length=120, title="Uptime Kuma address", description="Empty = do not watch latency")
     slug: str = Field("default", max_length=60, title="Status page slug", description="the part after /status/")
     monitor: str = Field("Internet", max_length=60, title="Monitor name in Uptime Kuma")
+    hold: int = HOLD
 
 
 @register
-class HomelabAnomaly(KumaApp, HostApp):
+class HomelabAnomaly(AlertApp, KumaApp, HostApp):
     id = "homelab_anomaly"
     name = "Homelab Anomaly"
     description = "High or unusual load, heat or latency. Skipped in the playlist while all is normal."
@@ -197,7 +206,6 @@ class HomelabAnomaly(KumaApp, HostApp):
     uses = ("homelab_kuma", "homelab_hostfile")
     fps = 2.0
     Settings = AnomalySettings
-    background = True
     seconds = 6  # per item
     _cache: tuple[float, list[dict[str, Any]]] | None = None
 
@@ -224,8 +232,8 @@ class HomelabAnomaly(KumaApp, HostApp):
     def relevant(self) -> bool:
         return bool(self.found())
 
-    def wants_focus(self) -> bool:
-        return any(a["red"] for a in self.found())
+    def alerts(self) -> set[Any] | None:
+        return None if self.silent() else {(a["host"], a["key"]) for a in self.found() if a["red"]}
 
     def render(self, f: Frame, t: float) -> None:
         found, tr = self.found(), self.tr

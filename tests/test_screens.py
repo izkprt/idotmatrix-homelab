@@ -17,6 +17,7 @@ from scenes import (
     BACKUPS,
     CALM,
     COLUMNS,
+    DAY,
     DISKS,
     DOWN,
     FAST,
@@ -27,6 +28,7 @@ from scenes import (
     LATE,
     MOVIE,
     NEWS,
+    ONE,
     QBIT,
     SCENES,
     SHEET,
@@ -43,6 +45,7 @@ from scenes import (
     kuma,
     lately,
     library,
+    load,
     picture,
     qbittorrent,
     sheet,
@@ -118,6 +121,95 @@ class Playlist(unittest.TestCase):
         self.check("homelab_anomaly", web=FAST, files=hot, silent=121, relevant=False, **setup)
         # an outage belongs to Homelab Status
         self.check("homelab_anomaly", web=kuma(("Internet", DOWN, [14] * 40 + [900] * 3)), relevant=False, **setup)
+
+    def test_an_alert_lets_go_of_the_panel(self):
+        outage, both = kuma(("A", DOWN), ("B", UP)), kuma(("A", DOWN), ("B", DOWN))
+        s = Screen("homelab_status", web=outage, hold=10, **KUMA)
+        self.assertTrue(s.ask("wants_focus"))
+        s.later(599)
+        self.assertTrue(s.ask("wants_focus"))
+        s.later(1)
+        self.assertFalse(s.ask("wants_focus"))
+        s.later(60, both)
+        self.assertTrue(s.ask("wants_focus"), "another service went down")
+        s.later(600, outage)
+        self.assertFalse(s.ask("wants_focus"), "one came back, the other is old news")
+        s.later(60, ALL_UP)
+        self.assertFalse(s.ask("wants_focus"))
+        s.later(60, outage)
+        self.assertTrue(s.ask("wants_focus"), "down again")
+
+    def test_an_alert_can_stay_until_it_is_solved(self):
+        s = Screen("homelab_status", web=kuma(("A", DOWN)), hold=0, **KUMA)
+        for _ in range(3):
+            self.assertTrue(s.ask("wants_focus"))
+            s.later(5 * DAY)
+        s.later(60, ALL_UP)
+        self.assertFalse(s.ask("wants_focus"))
+
+    def test_no_news_is_not_good_news(self):
+        outage = kuma(("A", DOWN))
+        s = Screen("homelab_status", web=outage, hold=10, **KUMA)
+        self.assertTrue(s.ask("wants_focus"))
+        s.later(900, failing(outage, 500))
+        self.assertFalse(s.ask("wants_focus"))
+        s.later(60, outage)
+        self.assertFalse(s.ask("wants_focus"), "the same outage, already shown")
+
+    def test_a_disk_that_gets_worse_is_a_new_alert(self):
+        def server(**now):
+            return {"a": [load(disks=[disk(bad=7, **now)])]}
+
+        s = Screen("homelab_disks", files=server(new=1), hold=10, **ONE)
+        self.assertTrue(s.ask("wants_focus"))
+        s.later(600)
+        self.assertFalse(s.ask("wants_focus"))
+        s.later(60, files=server(new=2))
+        self.assertTrue(s.ask("wants_focus"))
+
+    def turns(self, screens, seconds):
+        """Who holds the panel at each second, asked like DeskDot does: the first screen that wants it, else None."""
+        seen = []
+        for _ in range(seconds):
+            seen.append(next((name for name, s in screens if s.ask("wants_focus")), None))
+            for _, s in screens:
+                s.later(1)
+        return seen
+
+    def alerts(self, **hold):
+        common = {}
+        return [
+            ("clock", Screen("homelab_clock", web=ALL_UP, common=common, **KUMA)),
+            ("status", Screen("homelab_status", web=kuma(("A", DOWN)), common=common, **KUMA, **hold)),
+            ("disks", Screen("homelab_disks", files=WORSE_DISKS, common=common, **ONE, **hold)),
+            (
+                "anomaly",
+                Screen("homelab_anomaly", files={"a": lately(temp=91, last=140)}, common=common, **ONE, **hold),
+            ),
+        ]
+
+    def test_alerts_take_turns(self):
+        for hold in (0, 10):
+            screens = self.alerts(hold=hold)
+            seen = self.turns(screens, 110)
+            self.assertNotIn(None, seen)
+            for name in ("status", "disks", "anomaly"):
+                self.assertGreaterEqual(seen.count(name), 20, (hold, name))
+            self.assertLessEqual(sum(a != b for a, b in zip(seen, seen[1:], strict=False)), 6)
+
+    def test_an_alert_older_than_the_playlist_does_not_hide_the_others(self):
+        screens = self.alerts(hold=0)
+        for _, s in screens:
+            s.common.clear()  # as if DeskDot had asked none of them yet
+        seen = self.turns(screens, 61)
+        self.assertEqual((seen[0], set(seen[1:])), (None, {"status", "disks", "anomaly"}))
+
+    def test_a_screen_taken_out_of_the_playlist_does_not_get_a_turn(self):
+        screens = self.alerts(hold=0)
+        self.turns(screens, 60)
+        seen = self.turns(screens[:2], 110)
+        self.assertLessEqual(seen.count(None), 2, "at most one step for each one that left")
+        self.assertEqual(set(seen[-60:]), {"status"})
 
     def test_lists(self):
         for app, web, idle, setup in (

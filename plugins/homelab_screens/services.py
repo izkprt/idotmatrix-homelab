@@ -11,7 +11,7 @@ from deskdot.engine import register
 from deskdot.gfx import Frame, scale
 from deskdot.gfx.font import measure
 
-from .base import MAIN_LANGUAGE, KumaApp, KumaSettings
+from .base import HOLD, MAIN_LANGUAGE, AlertApp, KumaApp, KumaSettings
 from .draw import AMBER, BLUE, GREEN, RED, WHITE, heading, large, speed_text
 from .rules import DOWN, PENDING, SPEED_STALE, UP
 
@@ -19,6 +19,7 @@ from .rules import DOWN, PENDING, SPEED_STALE, UP
 class StatusSettings(KumaSettings):
     lang: str = MAIN_LANGUAGE
     takeover: bool = Field(True, title="Take over the panel on an outage")
+    hold: int = HOLD
 
 
 class InternetSettings(KumaSettings):
@@ -29,20 +30,19 @@ class InternetSettings(KumaSettings):
 
 
 @register
-class HomelabStatus(KumaApp):
+class HomelabStatus(AlertApp, KumaApp):
     id = "homelab_status"
     name = "Homelab Status"
     description = "Services up / total from Uptime Kuma. Takes over the panel when one goes down."
     icon = "server"
     category = "data"
     Settings = StatusSettings
-    background = True
 
     def down(self) -> list[dict[str, Any]]:
         return [m for m in self.monitors() or [] if m["status"] == DOWN]
 
-    def wants_focus(self) -> bool:
-        return self.settings.takeover and bool(self.down())
+    def alerts(self) -> set[Any] | None:
+        return None if self.monitors() is None else {m["name"] for m in self.down()}
 
     def render(self, f: Frame, t: float) -> None:
         ms, bad = self.monitors(), self.down()
