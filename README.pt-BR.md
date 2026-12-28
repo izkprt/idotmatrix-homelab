@@ -25,10 +25,10 @@ O estado do seu servidor caseiro numa tela Bluetooth iDotMatrix 32x32. É um plu
 | Homelab AdGuard | quanto o AdGuard Home bloqueou nas últimas 24 horas |
 
 Quando um serviço cai, a tela de status assume o painel por 10 minutos e depois continua vermelha na vez dela (a playlist
-precisa estar rodando). **Hold the panel for** muda esse tempo em cada tela com alerta; 0 segura até resolver. Alertas ao
-mesmo tempo se revezam, e um novo, ou um disco que piorou, assume o painel de novo.
+precisa estar rodando). **Hold the panel for** muda esse tempo na Status, Disks, Backups e Anomaly; 0 segura até
+resolver. Alertas ao mesmo tempo se revezam, e um novo, ou um disco que piorou, assume o painel de novo.
 
-Se os dados param de chegar, as telas avisam em vez de mostrar números velhos: em até dois minutos, ou meia hora na New
+Se os dados param de chegar, as telas avisam em vez de mostrar números velhos: em até três minutos, ou meia hora na New
 Media. Para saber o motivo, abra a tela no painel do DeskDot: ele aparece abaixo da prévia, em inglês.
 
 Downloads, Watching, New Media e Anomaly são puladas na playlist quando não há nada para mostrar.
@@ -50,9 +50,12 @@ Feche o app do celular: quem precisa ficar conectado à tela é o DeskDot.
 2. Baixe o [`homelab.zip`](https://github.com/izkprt/idotmatrix-homelab/releases/latest/download/homelab.zip), descompacte na
    pasta `plugins/` do DeskDot e reinicie o DeskDot. A pasta precisa ter `homelab.py` e `homelab_screens` lado a lado.
 3. No painel do DeskDot, abra **Homelab Status**, **Homelab Internet** e **Homelab Clock** e preencha o endereço do Uptime Kuma
-   (`http://kuma.local:3001`) e o slug da página (a parte depois de `/status/`). O idioma que você escolher na
-   **Homelab Status**, português ou inglês, vale para todas as telas; cada uma também pode ter o seu.
+   (`http://kuma.local:3001`) e o slug da página (a parte depois de `/status/`). Na **Homelab Internet**, ponha também o
+   nome do monitor que ela deve seguir. O idioma que você escolher na **Homelab Status**, português ou inglês, vale para
+   todas as telas; cada uma também pode ter o seu.
 4. Coloque as telas na playlist e dê play.
+
+O painel do DeskDot pode não abrir em outro computador: veja [Segurança](#segurança).
 
 Um monitor novo aparece sozinho quando você o coloca nessa página de status do Uptime Kuma. Cabem 48 pontinhos; acima
 disso, a contagem e os alertas continuam funcionando.
@@ -83,13 +86,15 @@ Preencha no painel o endereço e a chave de cada uma:
 - **Homelab AdGuard**: seu usuário e senha do AdGuard Home, porque ele não tem chave de API. As estatísticas dele precisam
   ser guardadas por 24 horas ou mais.
 
-O DeskDot guarda as chaves em texto puro no `data/state.json` e as esconde no painel. Cada uma dá controle total do
-serviço, então deixe a máquina do DeskDot protegida.
+O DeskDot guarda as chaves em texto puro no `data/state.json` e as esconde no painel. Menos a do teste de velocidade, cada
+uma dá controle total do serviço, então deixe a máquina do DeskDot protegida.
 
 ### Tela da máquina (opcional)
 
-Ela lê um JSON como `{"cpu":12,"ram":40,"disk":55,"temp":48}`, que qualquer programa pode escrever.
-Para enviar de outro servidor Linux por SSH:
+Ela lê um JSON como `{"cpu":12,"ram":40,"disk":55,"temp":48}`, que qualquer programa pode escrever. Para enviar de outro
+servidor Linux por SSH, baixe [o projeto
+inteiro](https://github.com/izkprt/idotmatrix-homelab/archive/refs/heads/main.zip), porque o `homelab.zip` não traz as
+pastas `scripts` e `systemd`:
 
 1. Na máquina do DeskDot, crie `/var/lib/homelab` com permissão de escrita para o usuário do SSH.
 2. No servidor, copie `scripts/host-metrics.sh` para `/usr/local/bin/`, torne executável e crie uma chave:
@@ -115,8 +120,8 @@ A temperatura funciona em Intel, AMD e Raspberry Pi. Em outra máquina aparece `
 
 ### Saúde dos discos (opcional)
 
-Em cada servidor que envia os números, instale o `smartmontools` e copie o `scripts/disk-health.sh` para a pasta do
-`host-metrics.sh`. Na **Homelab Disks**, aponte para os mesmos JSON da **Homelab Two Hosts**.
+Em cada servidor que envia os números, instale o `smartmontools`, copie o `scripts/disk-health.sh` para a pasta do
+`host-metrics.sh` e torne executável. Na **Homelab Disks**, aponte para os mesmos JSON da **Homelab Two Hosts**.
 
 - **SSD**: a vida que resta, informada pelo próprio disco.
 - **HD**: ele não informa, então é calculada pelos defeitos com a
@@ -133,7 +138,8 @@ USB são ignorados. É uma estimativa: tenha backup.
 O Uptime Kuma pode avisar seu celular quando um disco fica vermelho, ou para de responder, mesmo com a tela desligada.
 
 1. No Uptime Kuma, crie um monitor **Push** com intervalo de 7200 segundos e a notificação que você usa.
-2. No servidor, copie o `scripts/disk-alert.sh` para a pasta do `disk-health.sh`. Ele precisa do `curl`.
+2. No servidor, copie o `scripts/disk-alert.sh` para a pasta do `disk-health.sh` e torne executável. Ele precisa do
+   `curl`.
 3. Salve o endereço push desse monitor num arquivo que só o root lê:
    `install -m 600 /dev/null /etc/homelab-disk-alert && nano /etc/homelab-disk-alert`
 4. Rode `disk-alert.sh`, que mostra `up` e a saúde de cada disco, e `disk-alert.sh test`, que manda uma falha de mentira
@@ -149,9 +155,10 @@ No `homelab-metrics.service`, diga ao `host-metrics.sh` onde ficam os backups, d
 host-metrics.sh / "/var/lib/vz/dump/*.zst"
 ```
 
-Ele envia a data do arquivo mais novo. Se o backup vai para outro lugar, termine sua rotina com
-`touch /var/lib/last-backup` e use esse caminho. Na **Homelab Backups**, aponte para os mesmos JSON e escolha depois de
-quantos dias o backup está atrasado.
+Depois rode `systemctl daemon-reload`. Daí em diante ele envia também a data do arquivo mais novo. Se o backup vai para
+outro lugar, termine sua rotina com `touch /var/lib/last-backup` e use esse caminho. Na **Homelab Backups**, aponte para
+os mesmos JSON e escolha depois de quantos dias o backup está atrasado. Um backup atrasado só toma a tela se você ligar
+isso lá.
 
 ### Anomaly (opcional)
 
@@ -173,7 +180,8 @@ O histórico fica na memória, então "acima da última hora" precisa de 20 minu
 
 ## Segurança
 
-O painel do DeskDot não tem login. Deixe em `127.0.0.1` ou numa rede em que você confia.
+O painel do DeskDot não tem login. Por padrão, ele só abre na própria máquina do DeskDot. Com `lan_studio = true` no
+`deskdot.toml`, qualquer pessoa da sua rede consegue abrir, então faça isso só numa rede em que você confia.
 
 ## Sua própria tela
 

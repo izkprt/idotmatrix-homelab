@@ -25,11 +25,11 @@ Your homelab status on a 32x32 iDotMatrix Bluetooth panel. A plugin for [DeskDot
 | Homelab AdGuard | how much AdGuard Home blocked in the last 24 hours |
 
 When a service goes down, the status screen takes over the panel for 10 minutes and then stays red in its turn (the
-playlist must be running). **Hold the panel for** changes that time in each screen with an alert; 0 holds until it is
-solved. Alerts at the same time take turns, and a new one, or a disk that gets worse, takes over again.
+playlist must be running). **Hold the panel for** changes that time in Status, Disks, Backups and Anomaly; 0 holds until
+it is solved. Alerts at the same time take turns, and a new one, or a disk that gets worse, takes over again.
 
-If the data stops arriving, the screens say so instead of showing old numbers: within two minutes, or half an hour in New Media.
-To know why, open that screen in the DeskDot studio: the reason is under the preview.
+If the data stops arriving, the screens say so instead of showing old numbers: within three minutes, or half an hour in New
+Media. To know why, open that screen in the DeskDot studio: the reason is under the preview.
 
 Downloads, Watching, New Media and Anomaly are skipped in the playlist when there is nothing to show.
 Only Downloads, Watching, New Media and the speed test need an API key, and AdGuard a password.
@@ -50,9 +50,12 @@ Close the phone app: DeskDot has to hold the panel's connection.
 2. Download [`homelab.zip`](https://github.com/izkprt/idotmatrix-homelab/releases/latest/download/homelab.zip), unzip it into
    DeskDot's `plugins/` folder and restart DeskDot. The folder must have `homelab.py` and `homelab_screens` side by side.
 3. In the DeskDot studio, open **Homelab Status**, **Homelab Internet** and **Homelab Clock** and set the Uptime Kuma address
-   (`http://kuma.local:3001`) and the status page slug (the part after `/status/`). The language you choose in **Homelab
-   Status**, English or Portuguese, is used by all the screens; each one can also have its own.
+   (`http://kuma.local:3001`) and the status page slug (the part after `/status/`). In **Homelab Internet**, also set the
+   name of the monitor to follow. The language you choose in **Homelab Status**, English or Portuguese, is used by all
+   the screens; each one can also have its own.
 4. Add the screens to the playlist and press play.
+
+The studio may refuse to open from another computer: see [Security](#security).
 
 A new monitor shows up on its own once you add it to that status page in Uptime Kuma. There is room for 48 dots; above
 that, the count and the alerts still work.
@@ -82,13 +85,15 @@ Set the address and the key of each one in the studio:
 - **Homelab AdGuard**: your AdGuard Home user and password, because it has no API keys. Its statistics must be kept for
   24 hours or more.
 
-DeskDot stores the keys in plain text in its `data/state.json` and masks them in the studio. Each one gives full
-control of its service, so keep the DeskDot machine private.
+DeskDot stores the keys in plain text in its `data/state.json` and masks them in the studio. Except for the speed test
+token, each one gives full control of its service, so keep the DeskDot machine private.
 
 ### Host screen (optional)
 
-It reads a JSON file such as `{"cpu":12,"ram":40,"disk":55,"temp":48}`. Anything can write it.
-To send it from another Linux server over SSH:
+It reads a JSON file such as `{"cpu":12,"ram":40,"disk":55,"temp":48}`. Anything can write it. To send it from another
+Linux server over SSH, download [the whole
+project](https://github.com/izkprt/idotmatrix-homelab/archive/refs/heads/main.zip), because `homelab.zip` does not have
+the `scripts` and `systemd` folders:
 
 1. On the DeskDot machine, create `/var/lib/homelab`, writable by the SSH user.
 2. On the server, copy `scripts/host-metrics.sh` to `/usr/local/bin/`, make it executable and create a key:
@@ -113,8 +118,8 @@ The temperature works on Intel, AMD and Raspberry Pi. On another machine it show
 
 ### Disk health (optional)
 
-On each server that sends its numbers, install `smartmontools` and copy `scripts/disk-health.sh` next to
-`host-metrics.sh`. In **Homelab Disks**, point to the same JSON files as **Homelab Two Hosts**.
+On each server that sends its numbers, install `smartmontools`, copy `scripts/disk-health.sh` next to
+`host-metrics.sh` and make it executable. In **Homelab Disks**, point to the same JSON files as **Homelab Two Hosts**.
 
 - **SSD**: the life left, as the disk reports it.
 - **Hard drive**: they do not report it, so it is worked out from the defects with
@@ -131,7 +136,7 @@ ignored. This is an estimate: keep backups.
 Uptime Kuma can warn your phone when a disk turns red, or stops answering, even with the panel off.
 
 1. In Uptime Kuma, add a **Push** monitor with a heartbeat interval of 7200 seconds and the notification you use.
-2. On the server, copy `scripts/disk-alert.sh` next to `disk-health.sh`. It needs `curl`.
+2. On the server, copy `scripts/disk-alert.sh` next to `disk-health.sh` and make it executable. It needs `curl`.
 3. Save the push address of that monitor in a file that only root reads:
    `install -m 600 /dev/null /etc/homelab-disk-alert && nano /etc/homelab-disk-alert`
 4. Run `disk-alert.sh`, which prints `up` and the health of each disk, and `disk-alert.sh test`, which sends a made-up
@@ -147,9 +152,10 @@ In `homelab-metrics.service`, tell `host-metrics.sh` where the backups are, afte
 host-metrics.sh / "/var/lib/vz/dump/*.zst"
 ```
 
-It sends the date of the newest of those files. If the backup goes elsewhere, end your backup job with
-`touch /var/lib/last-backup` and use that path. In **Homelab Backups**, point to the same JSON files and choose after how
-many days a backup is late.
+Then run `systemctl daemon-reload`. From then on it also sends the date of the newest of those files. If the backup goes
+elsewhere, end your backup job with `touch /var/lib/last-backup` and use that path. In **Homelab Backups**, point to the
+same JSON files and choose after how many days a backup is late. A late backup only takes over the panel if you turn
+that on there.
 
 ### Anomaly (optional)
 
@@ -171,7 +177,8 @@ The history is kept in memory, so "above its last hour" needs 20 minutes of data
 
 ## Security
 
-The DeskDot studio has no login. Keep it on `127.0.0.1` or a network you trust.
+The DeskDot studio has no login. By default it only opens on the DeskDot machine itself. With `lan_studio = true` in
+`deskdot.toml`, anyone on your network can open it, so do that only on a network you trust.
 
 ## Your own screen
 
