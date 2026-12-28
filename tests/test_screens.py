@@ -546,6 +546,12 @@ class Reasons(unittest.TestCase):
         old = {**FAST, **speedtest(1, 1, 27)}
         self.check("homelab_internet", "Speedtest Tracker: no result in the last 26 hours", web=old, **NET)
 
+    def test_speedtest_did_not_answer_yet(self):
+        s = Screen("homelab_internet", web={**FAST, **speedtest(628, 434)}, **NET)
+        s.app.settings.speed_url = "http://other"
+        s.ask("on_settings")
+        self.assertEqual(s.ask("status"), {"problem": "Speedtest Tracker: no data yet"})
+
     def test_speedtest_needs_a_token_now(self):
         gone = failing(speedtest(1, 1), 410)
         problem = "Speedtest Tracker: it now needs an API token (error 410)"
