@@ -275,8 +275,9 @@ The history is kept in memory, so "above its last hour" needs 20 minutes of data
 
 ## Security
 
-The DeskDot studio has no login. By default it only opens on the DeskDot machine itself. With `lan_studio = true` in
-`deskdot.toml`, anyone on your network can open it, so do that only on a network you trust.
+The DeskDot studio has no login. With `lan_studio = true` in `deskdot.toml`, anyone on your network can open it, and the
+script of DeskDot's guide turns that on: use it only on a network you trust. With `false`, it only opens on the DeskDot
+machine itself.
 
 The key of each server can only write its own small file on the DeskDot machine, as the user `homelab-screens`, which has
 no password and exists only for that. The installer never reads the file where DeskDot keeps your keys.

@@ -278,8 +278,9 @@ O histórico fica na memória, então "acima da última hora" precisa de 20 minu
 
 ## Segurança
 
-O painel do DeskDot não tem login. Por padrão, ele só abre na própria máquina do DeskDot. Com `lan_studio = true` no
-`deskdot.toml`, qualquer pessoa da sua rede consegue abrir, então faça isso só numa rede em que você confia.
+O painel do DeskDot não tem login. Com `lan_studio = true` no `deskdot.toml`, qualquer pessoa da sua rede consegue abrir, e
+o script do guia do DeskDot liga isso: use só numa rede em que você confia. Com `false`, ele só abre na própria máquina do
+DeskDot.
 
 A chave de cada servidor só consegue gravar o arquivinho dele na máquina do DeskDot, com o usuário `homelab-screens`, que
 não tem senha e existe só para isso. O instalador nunca lê o arquivo onde o DeskDot guarda suas chaves.

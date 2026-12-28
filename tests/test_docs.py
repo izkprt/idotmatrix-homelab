@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import numpy as np
 from PIL import Image
 
+from deskdot import providers as deskdot_providers
 from deskdot.engine.app import REGISTRY
 from deskdot.gfx import Frame
 from plugin import ROOT, VERSION
@@ -72,6 +73,29 @@ class Guides(unittest.TestCase):
             for guide in GUIDES[:2]:
                 self.assertIn(f"**{title}**", text(guide))
             self.assertTrue([t for t in titles if t and t.startswith(title)], title)
+
+    def test_how_often_each_source_is_read(self):
+        sources = {
+            "Uptime Kuma": ["homelab_kuma"],
+            "Your servers|Seus servidores": ["homelab_hostfile"],
+            "qBittorrent": ["homelab_qbittorrent"],
+            "Jellyfin": ["homelab_jellyfin", "homelab_library"],
+            "AdGuard Home": ["homelab_adguard"],
+            "Speedtest Tracker": ["homelab_speed"],
+            "Open-Meteo": ["weather"],
+        }
+        every = {p.name: p.interval for p in deskdot_providers.ALL}
+        for guide in GUIDES[:2]:
+            for source, names in sources.items():
+                told = re.search(rf"(?m)^\| (?:{source}) \| .* \| ([^|]+) \|$", text(guide))[1]
+                seconds = [int(n) * {"s": 1, "min": 60}[unit] for n, unit in re.findall(r"(\d+) (s|min)\b", told)]
+                self.assertEqual(seconds, [every[name] for name in names], (guide, source))
+
+    def test_the_version_of_deskdot(self):
+        """The one in the guide is the one that the tests use."""
+        used = set(re.findall(r"v(3\.\d+\.\d+)", text("CONTRIBUTING.md") + text(".github/workflows/tests.yml")))
+        for guide in GUIDES[:2]:
+            self.assertEqual(used, set(re.findall(r"3\.\d+\.\d+(?= )", text(guide))))
 
     def test_the_example_screen_works(self):
         code = re.search(r"```python\n(.*?)```", text("CONTRIBUTING.md"), re.S)[1]
