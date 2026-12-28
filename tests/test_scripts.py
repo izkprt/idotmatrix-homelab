@@ -149,6 +149,11 @@ class HostMetrics(Machine):
         found = self.run_script("host-metrics.sh", "/data")
         self.assertEqual(found, {"cpu": 25, "ram": 40, "disk": 55, "temp": 48})
 
+    def test_known_sensors(self):
+        for name in ("coretemp", "k10temp", "zenpower", "cpu_thermal"):
+            self.sensor(0, name, 26792)
+            self.assertEqual(self.run_script("host-metrics.sh")["temp"], 27, name)
+
     def test_unknown_sensor_and_folder(self):
         self.sensor(0, "nvme", 60000)
         found = self.run_script("host-metrics.sh", "/nowhere")
@@ -182,6 +187,15 @@ class HostMetrics(Machine):
         health("printf '[{'; exit 1")
         self.assertIsNone(disks())
         self.assertEqual(sorted(p.name for p in saved.parent.iterdir()), ["homelab-disks.json", "keep"])
+
+    @unittest.skipIf(os.geteuid() == 0, "root can write anywhere")
+    def test_without_root_only_the_disks_are_missing(self):
+        self.write("disk-health.sh", "#!/bin/sh\necho '[1]'\n").chmod(0o755)
+        run = self.root / "run"
+        run.chmod(0o555)
+        self.addCleanup(run.chmod, 0o755)
+        found = self.run_script("host-metrics.sh", "/data")
+        self.assertEqual(found, {"cpu": 25, "ram": 40, "disk": 55, "temp": None})
 
 
 class DiskAlert(Machine):

@@ -3,6 +3,7 @@
 # usage: host-metrics.sh [disk path, default /] ['backup files', such as '/var/lib/vz/dump/*.zst']
 # With backup files, it adds when the newest one was written; null = there is none.
 # With disk-health.sh in the same folder, it adds the health of the disks, read again every 30 minutes.
+# That part needs root; without it, the other numbers are still printed.
 cpu() { awk '/^cpu /{print $2+$3+$4+$5+$6+$7+$8+$9, $5+$6}' /proc/stat; }
 a=$(cpu); sleep 2; b=$(cpu)
 CPU=$(echo "$a $b" | awk '{t=$3-$1; print (t>0 ? int(100*(t-($4-$2))/t+.5) : 0)}')
@@ -16,7 +17,7 @@ for h in /sys/class/hwmon/hwmon*; do
 done
 DISKS=
 H=$(dirname "$0")/disk-health.sh C=/run/homelab-disks.json
-if [ -x "$H" ]; then
+if [ -x "$H" ] && [ -w "${C%/*}" ]; then
   if [ -z "$(find "$C" -mmin -30 2>/dev/null)" ]; then
     # a disk that hangs must not hold back the other numbers
     if timeout 12 "$H" > "$C.$$"; then mv "$C.$$" "$C"; else rm -f "$C.$$"; : > "$C"; fi
