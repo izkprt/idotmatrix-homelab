@@ -246,13 +246,17 @@ class Install(unittest.TestCase):
         self.assertEqual(done.returncode, 1, done.stdout)
         return done.stdout
 
-    def typed(self, box, args, answers, code=0):
-        """The same in a terminal: [(question, answer or None)]. Returns all that showed up in it."""
+    def in_a_terminal(self, box, *args, **env):
         terminal, inside = pty.openpty()
         # Ctrl+C is off when the tests run in the background
         command = ["env", "--default-signal=INT", "setsid", "--ctty", "sh", box.root / "copy" / "install.sh", *args]
-        child = subprocess.Popen(command, env=box.env, stdin=inside, stdout=inside, stderr=inside)
+        child = subprocess.Popen(command, env={**box.env, **env}, stdin=inside, stdout=inside, stderr=inside)
         os.close(inside)
+        return child, terminal
+
+    def typed(self, box, args, answers, code=0):
+        """The same in a terminal: [(question, answer or None)]. Returns all that showed up in it."""
+        child, terminal = self.in_a_terminal(box, *args)
         said = before = ""
         for question, answer in answers:
             while question not in said:
@@ -481,15 +485,13 @@ exec {real} "$@"''',
 
         def lose_it(at, *args):
             box.write("at", at)
-            pid, terminal = pty.fork()
-            if pid == 0:
-                os.execvpe("sh", ["sh", str(box.root / "copy/install.sh"), *args], {**box.env, "HOMELAB_YES": "y"})
+            child, terminal = self.in_a_terminal(box, *args, HOMELAB_YES="y")
             while not (box.root / "now").exists():
                 time.sleep(0.02)
             os.close(terminal)
             time.sleep(0.1)
             (box.root / "now").unlink()
-            os.waitpid(pid, 0)
+            child.wait()
 
         for at in ("stop", "start"):
             with self.subTest(at):

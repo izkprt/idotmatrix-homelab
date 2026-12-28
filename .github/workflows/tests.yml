@@ -4,34 +4,54 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "23 6 * * 1" # every Monday, with the newest DeskDot, which is the one that a new user gets
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency: # a new commit in a pull request takes the place of the one before
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # The plugin imports DeskDot. The version is the one that the README says it was tested with
+  DESKDOT: deskdot @ git+https://github.com/shivpatel2468/idotmatrix@${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'main' || 'v3.10.3' }}
+
 jobs:
+  style:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - run: shellcheck install.sh scripts/*.sh tests/*.sh
+      - run: pipx run ruff==0.17.8 check
+      - run: pipx run ruff==0.17.8 format --check
+
   tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
         python: ["3.12", "3.13"] # the ones DeskDot runs on
+        only: [OnTheDeskDotMachine, not OnTheDeskDotMachine] # the slowest ones apart
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0 # with the tags: the installer is tested over every older version
-      - run: shellcheck install.sh scripts/*.sh tests/*.sh
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
-      # The plugin imports DeskDot; keep this on the version the README says it was tested with
-      - run: pip install "deskdot @ git+https://github.com/shivpatel2468/idotmatrix@v3.10.3"
-      - run: python -m unittest discover tests
+      - run: pip install -q uv && uv pip install -q --system "$DESKDOT" pytest pytest-xdist
+      # more than one for each processor: they spend part of the time waiting for DeskDot
+      - run: pytest -n 8 -k "${{ matrix.only }}" tests
 
   # The installer on a clean machine, with the real systemd and SSH, and DeskDot on a simulated panel
   installer:
     runs-on: ${{ matrix.machine }}
-    timeout-minutes: 15
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -43,9 +63,10 @@ jobs:
           python-version: "3.13"
       - name: DeskDot as a service
         run: |
+          pip install -q uv
           sudo useradd --system --create-home --home-dir /opt/deskdot deskdot
-          sudo "$(command -v python)" -m venv /opt/deskdot/.venv
-          sudo /opt/deskdot/.venv/bin/pip install -q "deskdot @ git+https://github.com/shivpatel2468/idotmatrix@v3.10.3"
+          sudo "$(command -v uv)" venv -q --python "$(command -v python)" /opt/deskdot/.venv
+          sudo "$(command -v uv)" pip install -q --python /opt/deskdot/.venv/bin/python "$DESKDOT"
           echo 'device = "sim"' | sudo tee /opt/deskdot/deskdot.toml
           sudo mkdir /opt/deskdot/plugins
           sudo chown -R deskdot: /opt/deskdot
@@ -59,6 +80,10 @@ jobs:
           sudo systemctl daemon-reload
           sudo systemctl start deskdot
       - name: SSH
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq openssh-server && sudo systemctl start ssh
-      # twice: what it removes must really be gone
-      - run: sudo sh tests/clean_machine.sh && sudo sh tests/clean_machine.sh
+        run: |
+          [ -x /usr/sbin/sshd ] || { sudo apt-get update -qq && sudo apt-get install -y -qq openssh-server; }
+          sudo systemctl start ssh
+      - name: Update the newest release to this version, and remove it
+        run: sudo sh tests/clean_machine.sh released
+      - name: Install this version, on a machine where the other one was removed
+        run: sudo sh tests/clean_machine.sh

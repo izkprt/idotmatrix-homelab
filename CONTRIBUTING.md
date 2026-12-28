@@ -8,19 +8,21 @@ Issues and pull requests are welcome, in English or Portuguese.
 - To run the tests you need Python 3.12 or 3.13 and the DeskDot version they were drawn with:
 
   ```sh
-  pip install "deskdot @ git+https://github.com/shivpatel2468/idotmatrix@v3.10.3"
-  python -m unittest discover tests
+  pip install "deskdot @ git+https://github.com/shivpatel2468/idotmatrix@v3.10.3" pytest pytest-xdist
+  pytest -n auto tests
   ```
 
-  The installer's own tests take about 6 minutes and need Linux. This runs all the others, in seconds:
-  `python -m unittest discover tests -p "test_[!i]*.py"`
+  The installer's own tests take about 2 minutes and need Linux. This runs all the others, in seconds:
+  `pytest -n auto tests --ignore tests/test_install.py`
+- The style is checked with [Ruff](https://docs.astral.sh/ruff/): `ruff check` and `ruff format`.
 - `tests/screens.png` has every screen in every state. If you change a screen or add one, add its scenes to
   `tests/scenes.py`, run `python tests/scenes.py`, look at the new picture and commit it. It also redraws the pictures
   in `docs/`.
 - The scripts and the installer are plain `sh`, checked with [ShellCheck](https://www.shellcheck.net/) and tested on made-up
   machines in `tests/test_scripts.py` and `tests/test_install.py`. From a copy of the project, `sudo sh install.sh` uses
   that copy instead of downloading. `tests/clean_machine.sh` runs it for real, on a machine you can throw away; GitHub does
-  that in each pull request, on x86 and on ARM.
+  that in each pull request, on x86 and on ARM, both from nothing and over the newest release.
+- Every Monday GitHub runs all the tests with the newest DeskDot, to notice a change there before the users do.
 - `tests/test_wrong_data.py` changes the data of every screen at random: a wrong answer must never stop the panel. Read what
   comes from outside with care in `providers.py`, because DeskDot does not forgive an error in `relevant` or `wants_focus`.
 - `tests/test_docs.py` checks that both READMEs say the same, and that what they name exists.
