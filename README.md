@@ -144,9 +144,9 @@ The first two servers show up on their own in the screens that still have the ex
 in the studio: `/var/lib/homelab-screens/numbers/NAME.json`. You can add **Homelab Host** to the playlist once per server,
 each with its own file and **Server name**.
 
-To change the disk or the backups, edit `/etc/homelab-screens/server.conf`. To stop, run the same line with `remove`
-instead of `server`, and `remove NAME` on the DeskDot machine. Only what it remembers of each disk stays, in
-`/var/lib/homelab-disks`.
+To change the disk or the backups, edit `/etc/homelab-screens/server.conf`. To update, run the same line again. To stop,
+run it with `remove` instead of `server`, and `remove NAME` on the DeskDot machine. Only what it remembers of each disk
+stays, in `/var/lib/homelab-disks`, and `smartmontools`, if you let it install that.
 
 The temperature works on Intel, AMD and Raspberry Pi. On another machine it shows `--`:
 [tell us its sensor](https://github.com/izkprt/idotmatrix-homelab/issues/3).
@@ -173,7 +173,6 @@ the `scripts` and `systemd` folders:
 5. Edit the disk path and the SSH destination in `systemd/homelab-metrics.service`, copy both unit files to
    `/etc/systemd/system/` and run `systemctl enable --now homelab-metrics.timer`.
 6. In the studio, set the JSON file of **Homelab Host** to `/var/lib/homelab/host.json`.
-
 
 For more servers, use one key and one JSON file each.
 
@@ -252,7 +251,7 @@ You can make a screen with what matters to you, and use it together with these:
 
 - **Without code**: in the DeskDot studio, open **Text Studio** and place texts, the time and the weather by clicking on the
   preview.
-- **From a script**: send a text to the **Custom** screen, on the DeskDot machine:
+- **From a script**: add the **Custom** screen to the playlist and send it a text, on the DeskDot machine:
   `curl -H 'Content-Type: application/json' -d '{"text":"HELLO"}' http://127.0.0.1:8765/api/custom/hello`
 - **With any of the sources above, or a file of yours**: a small Python file. There is a
   [ready example](CONTRIBUTING.md#your-own-screen) to copy and change.

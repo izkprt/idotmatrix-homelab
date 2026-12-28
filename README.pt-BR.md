@@ -145,9 +145,9 @@ Os dois primeiros servidores aparecem sozinhos nas telas que ainda têm o arquiv
 dele no painel: `/var/lib/homelab-screens/numbers/NOME.json`. Dá para colocar a **Homelab Host** na playlist uma vez por
 servidor, cada uma com o seu arquivo e o seu nome (**Server name**).
 
-Para mudar o disco ou os backups, edite `/etc/homelab-screens/server.conf`. Para parar, rode a mesma linha com `remove` no
-lugar de `server`, e `remove NOME` na máquina do DeskDot. Só fica o que ele lembra de cada disco, em
-`/var/lib/homelab-disks`.
+Para mudar o disco ou os backups, edite `/etc/homelab-screens/server.conf`. Para atualizar, rode a mesma linha de novo.
+Para parar, rode com `remove` no lugar de `server`, e `remove NOME` na máquina do DeskDot. Só ficam o que ele lembra de
+cada disco, em `/var/lib/homelab-disks`, e o `smartmontools`, se você deixou instalar.
 
 A temperatura funciona em Intel, AMD e Raspberry Pi. Em outra máquina aparece `--`:
 [conte qual é o sensor dela](https://github.com/izkprt/idotmatrix-homelab/issues/3).
@@ -175,7 +175,6 @@ pastas `scripts` e `systemd`:
 5. Ajuste o disco e o destino SSH em `systemd/homelab-metrics.service`, copie os dois arquivos para
    `/etc/systemd/system/` e rode `systemctl enable --now homelab-metrics.timer`.
 6. No painel, aponte o arquivo da **Homelab Host** para `/var/lib/homelab/host.json`.
-
 
 Para mais servidores, use uma chave e um JSON para cada um.
 
@@ -253,7 +252,7 @@ não tem senha e existe só para isso. O instalador nunca lê o arquivo onde o D
 Você pode criar uma tela com o que importa para você e usar junto com estas:
 
 - **Sem programar**: no painel do DeskDot, abra o **Text Studio** e coloque textos, hora e clima clicando na prévia.
-- **De um script**: mande um texto para a tela **Custom**, na máquina do DeskDot:
+- **De um script**: ponha a tela **Custom** na playlist e mande um texto para ela, na máquina do DeskDot:
   `curl -H 'Content-Type: application/json' -d '{"text":"OLA"}' http://127.0.0.1:8765/api/custom/ola`
 - **Com qualquer fonte acima, ou um arquivo seu**: um arquivo Python pequeno. Tem um
   [exemplo pronto](CONTRIBUTING.md#your-own-screen) (em inglês) para copiar e mudar.
