@@ -32,7 +32,7 @@ If the data stops arriving, the screens say so instead of showing old numbers: w
 To know why, open that screen in the DeskDot studio: the reason is under the preview.
 
 Downloads, Watching, New Media and Anomaly are skipped in the playlist when there is nothing to show.
-Only Downloads, Watching and New Media need an API key, and AdGuard a password.
+Only Downloads, Watching, New Media and the speed test need an API key, and AdGuard a password.
 
 Your phone can also be warned [when a disk gets worse](#phone-alert-optional).
 
@@ -67,8 +67,10 @@ edit the status page and turn on **Show Certificate Expiry**. The number of days
 ### Download and upload speed (optional)
 
 In **Homelab Internet**, set the address of your [Speedtest Tracker](https://github.com/alexjustesen/speedtest-tracker)
-(`http://speedtest.local`). It shows the last result in Mbit/s (`1.2` means 1.2 Gbit/s) and needs no API key. A result
-older than 26 hours is hidden.
+(`http://speedtest.local`) and a token, made by an administrator there under **API Tokens** with only **Read results**.
+It shows the last result in Mbit/s (`1.2` means 1.2 Gbit/s). A result older than 26 hours is hidden.
+
+Versions before 1.17 also work without the token.
 
 ### Downloads, Watching, New Media and AdGuard (optional)
 

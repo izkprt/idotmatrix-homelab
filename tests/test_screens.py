@@ -54,6 +54,7 @@ from scenes import (
     qbittorrent,
     sheet,
     speedtest,
+    speedtest_v1,
 )  # fmt: skip
 
 
@@ -331,6 +332,23 @@ class Reasons(unittest.TestCase):
         old = {**FAST, **speedtest(1, 1, 27)}
         self.check("homelab_internet", "Speedtest Tracker: no result in the last 26 hours", web=old, **NET)
 
+    def test_speedtest_needs_a_token_now(self):
+        gone = failing(speedtest(1, 1), 410)
+        problem = "Speedtest Tracker: it now needs an API token (error 410)"
+        self.check("homelab_internet", problem, web={**FAST, **gone}, **NET)
+        s = Screen("homelab_internet", web={**FAST, **speedtest(628, 434)}, **NET)
+        s.later(60, {**FAST, **gone})
+        self.assertEqual(s.ask("status"), {"problem": problem}, "it says so before the numbers get too old")
+        self.assertTrue(s.ask("speed"))
+
+        new = {**FAST, **gone, **speedtest_v1(628, 434)}
+        self.check("homelab_internet", web=new, speed_key="t", **NET)
+        old = Screen("homelab_internet", web={**FAST, **speedtest(628, 434)}, **NET).draw().px
+        self.assertTrue((Screen("homelab_internet", web=new, speed_key="t", **NET).draw().px == old).all())
+        refused = {**FAST, **failing(speedtest_v1(1, 1), 401)}
+        problem = "Speedtest Tracker: access refused (error 401)"
+        self.check("homelab_internet", problem, web=refused, speed_key="t", **NET)
+
     def test_it_goes_away(self):
         for app, web, setup in (("homelab_status", ALL_UP, KUMA), ("homelab_adguard", ADS, GUARD)):
             s = Screen(app, web=failing(web, 500), **setup)
@@ -370,11 +388,13 @@ class Settings(unittest.TestCase):
             self.assertIsNone(provider.value)
 
     def test_the_key_only_travels_in_the_header(self):
+        fields = {"homelab_adguard": "password", "homelab_internet": "speed_key"}
         for app, setup, header in (
             ("homelab_downloads", QBIT, "Bearer secret"),
             ("homelab_watching", JELLY, 'MediaBrowser Token="secret"'),
             ("homelab_library", JELLY, 'MediaBrowser Token="secret"'),
             ("homelab_adguard", GUARD, "Basic bWU6c2VjcmV0"),
+            ("homelab_internet", {"speed_url": "http://speed"}, "Bearer secret"),
         ):
             sent = []
 
@@ -383,10 +403,10 @@ class Settings(unittest.TestCase):
                 raise TimeoutError
 
             with patch.object(Screen, "_get", staticmethod(get)), self.assertRaises(TimeoutError):
-                Screen(app, **{**setup, "password" if app == "homelab_adguard" else "key": "secret"})
+                Screen(app, **{**setup, fields.get(app, "key"): "secret"})
             [(url, headers)] = sent
             self.assertNotIn("secret", url)
-            self.assertEqual(headers, {"Authorization": header})
+            self.assertEqual(headers["Authorization"], header)
 
     def test_a_wrong_password_is_not_insisted_on(self):
         for web, wait in ((ADS, 60), (failing(ADS, 401), 3600), (failing(ADS, 500), 60)):
@@ -417,7 +437,9 @@ class Settings(unittest.TestCase):
     def test_secrets_are_masked(self):
         for name in (i for i in REGISTRY if i.startswith("homelab_")):
             for field, schema in REGISTRY[name].Settings.model_json_schema()["properties"].items():
-                self.assertEqual(schema.get("format") == "password", field in ("key", "password"), (name, field))
+                self.assertEqual(
+                    schema.get("format") == "password", field in ("key", "password", "speed_key"), (name, field)
+                )
 
     def test_bare_preview(self):
         """DeskDot draws its library without our providers."""

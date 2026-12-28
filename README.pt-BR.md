@@ -32,7 +32,7 @@ Se os dados param de chegar, as telas avisam em vez de mostrar números velhos: 
 Media. Para saber o motivo, abra a tela no painel do DeskDot: ele aparece abaixo da prévia, em inglês.
 
 Downloads, Watching, New Media e Anomaly são puladas na playlist quando não há nada para mostrar.
-Só Downloads, Watching e New Media precisam de chave de API, e AdGuard de senha.
+Só Downloads, Watching, New Media e o teste de velocidade precisam de chave de API, e AdGuard de senha.
 
 Seu celular também pode ser avisado [quando um disco piora](#aviso-no-celular-opcional).
 
@@ -68,8 +68,10 @@ quantidade de dias fica nas opções da Homelab Status.
 ### Velocidade de download e upload (opcional)
 
 Na **Homelab Internet**, preencha o endereço do seu [Speedtest Tracker](https://github.com/alexjustesen/speedtest-tracker)
-(`http://speedtest.local`). Ela mostra o último resultado em Mbps (`1.2` quer dizer 1,2 Gbps) e não precisa de chave de
-API. Um resultado com mais de 26 horas não aparece.
+(`http://speedtest.local`) e uma chave, criada lá por um administrador em **API Tokens** só com **Ler resultados**. Ela
+mostra o último resultado em Mbps (`1.2` quer dizer 1,2 Gbps). Um resultado com mais de 26 horas não aparece.
+
+Versões anteriores à 1.17 também funcionam sem a chave.
 
 ### Downloads, Watching, New Media e AdGuard (opcional)
 

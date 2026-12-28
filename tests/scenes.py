@@ -70,6 +70,19 @@ def speedtest(down, up, hours_old=1.0):
     return {"http://speed/api/speedtest/latest": {"data": {"download": down, "upload": up, "created_at": at}}}
 
 
+def speedtest_v1(down, up, at="2027-01-15 07:00:00", **data):
+    """The same from its newer API, which needs a token."""
+    bits = {"download_bits": down * 1e6, "upload_bits": up * 1e6} if down else {}
+    result = {
+        "download": down * 125_000 or None,
+        "upload": up * 125_000 or None,
+        **bits,
+        "created_at": at,
+        "data": data,
+    }
+    return {"http://speed/api/v1/results/latest": {"data": result, "message": "ok"}}
+
+
 def qbittorrent(*torrents):
     found = [{"name": n, "progress": p, "dlspeed": s, "state": state} for n, p, s, state in torrents]
     return {"http://qbit/api/v2/torrents/info?filter=downloading": found}

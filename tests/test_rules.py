@@ -124,6 +124,17 @@ class SpeedRules(unittest.TestCase):
             self.assertEqual(self.fetch({"data": bad}, old), old)
             self.assertEqual(self.fetch({"data": bad}), {})
 
+    def test_newer_api(self):
+        new = {"download": 78_496_250, "upload": 54_262_500, "download_bits": 627_970_000, "upload_bits": 434_100_000}
+        new.update(status="completed", created_at="2026-01-01 15:00:01", data={})
+        found = {"down": 627.97, "up": 434.1, "at": 1767279601.0}
+        self.assertEqual(providers.parse_speed({"data": new}), found)
+        # the test's own time wins: `created_at` is in the time zone of that server
+        exact = {**new, "created_at": "2026-01-01 12:00:01", "data": {"timestamp": "2026-01-01T15:00:01Z"}}
+        self.assertEqual(providers.parse_speed({"data": exact}), found)
+        running = {"download": None, "upload": None, "status": "running", "created_at": "2026-01-01 15:00:01"}
+        self.assertIsNone(providers.parse_speed({"data": running}))
+
     def test_text_fits(self):
         for mbps, text in ((0.4, "0"), (627.97, "628"), (999.6, "1.0"), (1234, "1.2"), (9960, "10G"), (25000, "25G")):
             self.assertEqual(draw.speed_text(mbps), text)

@@ -11,7 +11,7 @@ from deskdot.engine import register
 from deskdot.gfx import Frame, draw_marquee, scale
 from deskdot.gfx.font import measure
 
-from .base import HOLD, MAIN_LANGUAGE, AlertApp, KumaApp, KumaSettings
+from .base import HOLD, MAIN_LANGUAGE, AlertApp, KumaApp, KumaSettings, secret
 from .draw import AMBER, BLUE, GREEN, GREY, RED, WHITE, heading, large, short_wait, speed_text
 from .rules import DOWN, MAINTENANCE, PENDING, SPEED_STALE, UP
 
@@ -33,6 +33,9 @@ class InternetSettings(KumaSettings):
     monitor: str = Field("Internet", max_length=60, title="Monitor name in Uptime Kuma")
     speed_url: str = Field(
         "", max_length=120, title="Speedtest Tracker address", description="Optional: adds download and upload"
+    )
+    speed_key: str = secret(
+        "Speedtest Tracker API token", "Needs only Read results. Versions before 1.17 work without it"
     )
 
 
@@ -107,7 +110,7 @@ class HomelabInternet(KumaApp):
         super().on_start()
         p = self.provider("homelab_speed")
         if p is not None:
-            p.configure(self.settings.speed_url)
+            p.configure(self.settings.speed_url, self.settings.speed_key)
 
     def speed(self) -> dict[str, float] | None:
         p = self.provider("homelab_speed")
@@ -116,9 +119,8 @@ class HomelabInternet(KumaApp):
 
     def problems(self) -> list[str]:
         out, p = super().problems(), self.provider("homelab_speed")
-        if self.settings.speed_url and not self.speed():
-            out.append(f"Speedtest Tracker: {(p.why if p is not None else '') or 'no result in the last 26 hours'}")
-        return out
+        why = (p.why if p is not None else "") or ("" if self.speed() else "no result in the last 26 hours")
+        return [*out, f"Speedtest Tracker: {why}"] if self.settings.speed_url and why else out
 
     @staticmethod
     def speeds(f: Frame, y: int, speed: dict[str, float]) -> None:

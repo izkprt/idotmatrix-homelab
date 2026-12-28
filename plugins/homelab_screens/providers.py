@@ -24,7 +24,8 @@ def explain(error: BaseException) -> str:
     """Why a request failed, in plain words and without the address, which may carry a password."""
     if isinstance(error, httpx.HTTPStatusError):
         code = error.response.status_code
-        return "not found (error 404)" if code == 404 else f"it answered with error {code}"
+        known = {401: "access refused", 403: "access refused", 404: "not found", 410: "it now needs an API token"}
+        return f"{known[code]} (error {code})" if code in known else f"it answered with error {code}"
     if isinstance(error, httpx.TimeoutException):
         return "it did not answer in time"
     if isinstance(error, (httpx.InvalidURL, httpx.UnsupportedProtocol)):
@@ -322,25 +323,34 @@ class AdguardProvider(KeyedProvider):
 
 
 def parse_speed(data: Any) -> dict[str, float] | None:
-    """Speedtest Tracker's latest result -> {down, up, at} in Mbit/s; None when that test failed."""
+    """Speedtest Tracker's latest result -> {down, up, at} in Mbit/s; None when that test failed or is still running."""
     d = data.get("data") or {}
     if d.get("failed") or not d.get("download") or not d.get("upload"):
         return None
-    at = datetime.fromisoformat(d["created_at"]).timestamp()
-    return {"down": float(d["download"]), "up": float(d["upload"]), "at": at}
+    if "download_bits" in d:  # /api/v1, where `download` is in bytes and `created_at` has no time zone
+        down, up = d["download_bits"] / 1e6, d["upload_bits"] / 1e6
+        at = timestamp((d.get("data") or {}).get("timestamp")) or timestamp(d["created_at"])
+    else:
+        down, up, at = float(d["download"]), float(d["upload"]), timestamp(d["created_at"])
+    return {"down": down, "up": up, "at": at or 0.0}
 
 
 class SpeedProvider(AddressProvider):
-    """The last Speedtest Tracker result, from the endpoint it keeps open for dashboards (no API key)."""
+    """The last Speedtest Tracker result. Without a token, from the old endpoint, which v1.17 started to retire."""
 
     name = "homelab_speed"
     interval = 300.0
     retry = 60.0
 
     async def read(self) -> dict[str, Any]:
-        if not self.target[0]:
+        url, token = self.target
+        if not url:
             return {}
-        r = await self.get("/api/speedtest/latest", {"Accept": "application/json"})
+        if token:
+            headers = {"Accept": "application/json", "Authorization": f"Bearer {token}"}
+            r = await self.get("/api/v1/results/latest", headers)
+        else:
+            r = await self.get("/api/speedtest/latest", {"Accept": "application/json"})
         r.raise_for_status()
         return parse_speed(r.json()) or self.value or {}  # a failed test keeps the last good one, until it is too old
 
