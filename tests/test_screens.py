@@ -292,7 +292,7 @@ class Status(unittest.TestCase):
 
 
 class Reasons(unittest.TestCase):
-    """What the studio shows next to the preview when something is missing."""
+    """What the studio shows under the preview when something is missing."""
 
     def check(self, app, problem=None, **setup):
         found = Screen(app, **setup).ask("status")

@@ -6,12 +6,12 @@ Your homelab status on a 32x32 iDotMatrix Bluetooth panel. A plugin for [DeskDot
 
 ![Photos of the panel showing services, clock, two hosts, disks, backups, AdGuard, new media and weather](docs/panel.jpg)
 
-![Clock, status, internet with speed test, two hosts, one host, disks, backups, weather, downloads, watching, new media, AdGuard, slow internet, hot server, disks with new defects, late backups, one service down, two services down](docs/screens.png)
+![Clock, status, internet with speed test, two hosts, one host, disks, backups, weather, downloads, watching, new media, AdGuard, slow internet, hot server, disks with new defects, late backups, a service down for 58 minutes, a certificate about to end](docs/screens.png)
 
 | Screen | Shows |
 | --- | --- |
 | Homelab Clock | date, time, temperature outside and one dot per service |
-| Homelab Status | services up / total from Uptime Kuma, one dot per service |
+| Homelab Status | services up / total from Uptime Kuma, one dot per service; how long one has been down |
 | Homelab Internet | latency of one Kuma monitor and its recent history; optionally the last download and upload |
 | Homelab Host | CPU, RAM, disk and temperature of a server |
 | Homelab Two Hosts | the same numbers of two servers side by side |
@@ -24,8 +24,12 @@ Your homelab status on a 32x32 iDotMatrix Bluetooth panel. A plugin for [DeskDot
 | Homelab New Media | films and episodes that just arrived in Jellyfin |
 | Homelab AdGuard | how much AdGuard Home blocked in the last 24 hours |
 
-When a service goes down, the status screen takes over the panel until it is back (the playlist must be running).
+When a service goes down, the status screen takes over the panel for 10 minutes and then stays red in its turn (the
+playlist must be running). **Hold the panel for** changes that time in each screen with an alert; 0 holds until it is
+solved. Alerts at the same time take turns, and a new one, or a disk that gets worse, takes over again.
+
 If the data stops arriving, the screens say so instead of showing old numbers: within two minutes, or half an hour in New Media.
+To know why, open that screen in the DeskDot studio: the reason is under the preview.
 
 Downloads, Watching, New Media and Anomaly are skipped in the playlist when there is nothing to show.
 Only Downloads, Watching and New Media need an API key, and AdGuard a password.
@@ -54,6 +58,11 @@ A new monitor shows up on its own once you add it to that status page in Uptime 
 that, the count and the alerts still work.
 
 To update, unzip the new version over the old one and restart DeskDot. Your settings are kept.
+
+### Certificates (optional)
+
+Homelab Status can warn 7 days before an HTTPS certificate ends, so you notice a renewal that failed. In Uptime Kuma,
+edit the status page and turn on **Show Certificate Expiry**. The number of days is in the settings of Homelab Status.
 
 ### Download and upload speed (optional)
 

@@ -6,12 +6,12 @@ O estado do seu servidor caseiro numa tela Bluetooth iDotMatrix 32x32. É um plu
 
 ![Fotos da tela mostrando serviços, relógio, duas máquinas, discos, backups, AdGuard, novidades e clima](docs/panel.jpg)
 
-![Relógio, serviços, internet com teste de velocidade, duas máquinas, uma máquina, discos, backups, clima, downloads, assistindo, novidades, AdGuard, internet lenta, servidor quente, discos com defeito novo, backups atrasados, um serviço fora, dois serviços fora](docs/screens.pt-BR.png)
+![Relógio, serviços, internet com teste de velocidade, duas máquinas, uma máquina, discos, backups, clima, downloads, assistindo, novidades, AdGuard, internet lenta, servidor quente, discos com defeito novo, backups atrasados, um serviço fora há 58 minutos, um certificado perto de vencer](docs/screens.pt-BR.png)
 
 | Tela | Mostra |
 | --- | --- |
 | Homelab Clock | data, hora, temperatura de fora e um ponto por serviço |
-| Homelab Status | serviços no ar / total, do Uptime Kuma, com um ponto por serviço |
+| Homelab Status | serviços no ar / total, do Uptime Kuma, com um ponto por serviço; há quanto tempo um está fora |
 | Homelab Internet | ping de um monitor do Kuma e o histórico recente; se quiser, o último download e upload |
 | Homelab Host | CPU, RAM, disco e temperatura de um servidor |
 | Homelab Two Hosts | os mesmos números de dois servidores lado a lado |
@@ -24,9 +24,12 @@ O estado do seu servidor caseiro numa tela Bluetooth iDotMatrix 32x32. É um plu
 | Homelab New Media | filmes e episódios que acabaram de chegar no Jellyfin |
 | Homelab AdGuard | quanto o AdGuard Home bloqueou nas últimas 24 horas |
 
-Quando um serviço cai, a tela de status assume o painel até ele voltar (a playlist precisa estar rodando).
+Quando um serviço cai, a tela de status assume o painel por 10 minutos e depois continua vermelha na vez dela (a playlist
+precisa estar rodando). **Hold the panel for** muda esse tempo em cada tela com alerta; 0 segura até resolver. Alertas ao
+mesmo tempo se revezam, e um novo, ou um disco que piorou, assume o painel de novo.
+
 Se os dados param de chegar, as telas avisam em vez de mostrar números velhos: em até dois minutos, ou meia hora na New
-Media.
+Media. Para saber o motivo, abra a tela no painel do DeskDot: ele aparece abaixo da prévia, em inglês.
 
 Downloads, Watching, New Media e Anomaly são puladas na playlist quando não há nada para mostrar.
 Só Downloads, Watching e New Media precisam de chave de API, e AdGuard de senha.
@@ -55,6 +58,12 @@ Um monitor novo aparece sozinho quando você o coloca nessa página de status do
 disso, a contagem e os alertas continuam funcionando.
 
 Para atualizar, descompacte a versão nova por cima da antiga e reinicie o DeskDot. Suas configurações ficam.
+
+### Certificados (opcional)
+
+A Homelab Status pode avisar 7 dias antes de um certificado HTTPS vencer, para você perceber uma renovação que falhou. No
+Uptime Kuma, edite a página de status e ligue **Mostrar expiração do certificado** (*Show Certificate Expiry*). A
+quantidade de dias fica nas opções da Homelab Status.
 
 ### Velocidade de download e upload (opcional)
 

@@ -97,7 +97,7 @@ class HomelabApp(App):
         return []
 
     def status(self) -> dict[str, Any]:
-        """The studio shows this next to the preview."""
+        """The studio shows this under the preview."""
         found = self.problems()
         return {"problem": "; ".join(found)} if found else {}
 
