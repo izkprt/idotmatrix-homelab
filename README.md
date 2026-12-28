@@ -8,21 +8,23 @@ Your homelab status on a 32x32 iDotMatrix Bluetooth panel. A plugin for [DeskDot
 
 ![Clock, status, internet with speed test, two hosts, one host, disks, backups, weather, downloads, watching, new media, AdGuard, slow internet, hot server, disks with new defects, late backups, a service down for 58 minutes, a certificate about to end](docs/screens.png)
 
-| Screen | Shows |
-| --- | --- |
-| Homelab Clock | date, time, temperature outside and one dot per service |
-| Homelab Status | services up / total from Uptime Kuma, one dot per service; how long one has been down |
-| Homelab Internet | latency of one Kuma monitor and its recent history; optionally the last download and upload |
-| Homelab Host | CPU, RAM, disk and temperature of a server |
-| Homelab Two Hosts | the same numbers of two servers side by side |
-| Homelab Disks | health of every disk in %, by server; takes over the panel when one is failing |
-| Homelab Backups | how long ago each server made its last backup; red when it is late |
-| Homelab Weather | DeskDot's weather, with the condition in your language |
-| Homelab Anomaly | high or unusual load, heat or latency, only while it lasts |
-| Homelab Downloads | what qBittorrent is downloading, speed and progress |
-| Homelab Watching | who is watching Jellyfin, and what |
-| Homelab New Media | films and episodes that just arrived in Jellyfin |
-| Homelab AdGuard | how much AdGuard Home blocked in the last 24 hours |
+| Screen | Shows | Data from |
+| --- | --- | --- |
+| Homelab Clock | date, time, temperature outside and one dot per service | Uptime Kuma, Open-Meteo |
+| Homelab Status | services up / total from Uptime Kuma, one dot per service; how long one has been down | Uptime Kuma |
+| Homelab Internet | latency of one Kuma monitor and its recent history; optionally the last download and upload | Uptime Kuma, Speedtest Tracker |
+| Homelab Host | CPU, RAM, disk and temperature of a server | your server |
+| Homelab Two Hosts | the same numbers of two servers side by side | your servers |
+| Homelab Disks | health of every disk in %, by server; takes over the panel when one is failing | your servers |
+| Homelab Backups | how long ago each server made its last backup; red when it is late | your servers |
+| Homelab Weather | DeskDot's weather, with the condition in your language | Open-Meteo |
+| Homelab Anomaly | high or unusual load, heat or latency, only while it lasts | your servers, Uptime Kuma |
+| Homelab Downloads | what qBittorrent is downloading, speed and progress | qBittorrent |
+| Homelab Watching | who is watching Jellyfin, and what | Jellyfin |
+| Homelab New Media | films and episodes that just arrived in Jellyfin | Jellyfin |
+| Homelab AdGuard | how much AdGuard Home blocked in the last 24 hours | AdGuard Home |
+
+Want to see something else? You can [make your own screen](#your-own-screen), with or without code.
 
 When a service goes down, the status screen takes over the panel for 10 minutes and then stays red in its turn (the
 playlist must be running). **Hold the panel for** changes that time in Status, Disks, Backups and Anomaly; 0 holds until
@@ -35,6 +37,21 @@ Downloads, Watching, New Media and Anomaly are skipped in the playlist when ther
 Only Downloads, Watching, New Media and the speed test need an API key, and AdGuard a password.
 
 Your phone can also be warned [when a disk gets worse](#phone-alert-optional).
+
+## Where the data comes from
+
+| Source | What the screens read | How often |
+| --- | --- | --- |
+| Uptime Kuma | its public status page: state, latency and certificate of each service | 20 s |
+| Your servers | a small JSON file that each one sends over SSH every 30 s: CPU, RAM, disk, temperature, SMART health of the disks and date of the last backup | 5 s |
+| qBittorrent | the downloads in progress | 5 s |
+| Jellyfin | who is watching; the newest films and episodes | 15 s; 10 min |
+| AdGuard Home | total and blocked requests of the last 24 hours | 1 min |
+| Speedtest Tracker | its last result; the screen does not start a test | 5 min |
+| Open-Meteo | the weather, which DeskDot asks for | 10 min |
+
+The screens only read, and only while one that needs that source is in use. Nothing is changed in your services. The weather
+is the only source outside your network: set your city in DeskDot, or it finds the place by your IP address with ip-api.com.
 
 ## You need
 
@@ -182,11 +199,14 @@ The DeskDot studio has no login. By default it only opens on the DeskDot machine
 
 ## Your own screen
 
+You can make a screen with what matters to you, and use it together with these:
+
 - **Without code**: in the DeskDot studio, open **Text Studio** and place texts, the time and the weather by clicking on the
   preview.
 - **From a script**: send a text to the **Custom** screen, on the DeskDot machine:
   `curl -H 'Content-Type: application/json' -d '{"text":"HELLO"}' http://127.0.0.1:8765/api/custom/hello`
-- **With your servers' numbers**: a small Python file, with a [ready example](CONTRIBUTING.md#your-own-screen).
+- **With any of the sources above, or a file of yours**: a small Python file. There is a
+  [ready example](CONTRIBUTING.md#your-own-screen) to copy and change.
 
 ## Contributing
 

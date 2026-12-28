@@ -8,21 +8,23 @@ O estado do seu servidor caseiro numa tela Bluetooth iDotMatrix 32x32. É um plu
 
 ![Relógio, serviços, internet com teste de velocidade, duas máquinas, uma máquina, discos, backups, clima, downloads, assistindo, novidades, AdGuard, internet lenta, servidor quente, discos com defeito novo, backups atrasados, um serviço fora há 58 minutos, um certificado perto de vencer](docs/screens.pt-BR.png)
 
-| Tela | Mostra |
-| --- | --- |
-| Homelab Clock | data, hora, temperatura de fora e um ponto por serviço |
-| Homelab Status | serviços no ar / total, do Uptime Kuma, com um ponto por serviço; há quanto tempo um está fora |
-| Homelab Internet | ping de um monitor do Kuma e o histórico recente; se quiser, o último download e upload |
-| Homelab Host | CPU, RAM, disco e temperatura de um servidor |
-| Homelab Two Hosts | os mesmos números de dois servidores lado a lado |
-| Homelab Disks | saúde de cada disco em %, por servidor; toma a tela quando um está falhando |
-| Homelab Backups | há quanto tempo cada servidor fez o último backup; vermelho quando atrasa |
-| Homelab Weather | o clima do DeskDot com a condição no seu idioma |
-| Homelab Anomaly | uso, temperatura ou ping alto ou fora do comum, só enquanto durar |
-| Homelab Downloads | o que o qBittorrent está baixando, velocidade e progresso |
-| Homelab Watching | quem está assistindo no Jellyfin, e o quê |
-| Homelab New Media | filmes e episódios que acabaram de chegar no Jellyfin |
-| Homelab AdGuard | quanto o AdGuard Home bloqueou nas últimas 24 horas |
+| Tela | Mostra | De onde vem |
+| --- | --- | --- |
+| Homelab Clock | data, hora, temperatura de fora e um ponto por serviço | Uptime Kuma, Open-Meteo |
+| Homelab Status | serviços no ar / total, do Uptime Kuma, com um ponto por serviço; há quanto tempo um está fora | Uptime Kuma |
+| Homelab Internet | ping de um monitor do Kuma e o histórico recente; se quiser, o último download e upload | Uptime Kuma, Speedtest Tracker |
+| Homelab Host | CPU, RAM, disco e temperatura de um servidor | seu servidor |
+| Homelab Two Hosts | os mesmos números de dois servidores lado a lado | seus servidores |
+| Homelab Disks | saúde de cada disco em %, por servidor; toma a tela quando um está falhando | seus servidores |
+| Homelab Backups | há quanto tempo cada servidor fez o último backup; vermelho quando atrasa | seus servidores |
+| Homelab Weather | o clima do DeskDot com a condição no seu idioma | Open-Meteo |
+| Homelab Anomaly | uso, temperatura ou ping alto ou fora do comum, só enquanto durar | seus servidores, Uptime Kuma |
+| Homelab Downloads | o que o qBittorrent está baixando, velocidade e progresso | qBittorrent |
+| Homelab Watching | quem está assistindo no Jellyfin, e o quê | Jellyfin |
+| Homelab New Media | filmes e episódios que acabaram de chegar no Jellyfin | Jellyfin |
+| Homelab AdGuard | quanto o AdGuard Home bloqueou nas últimas 24 horas | AdGuard Home |
+
+Quer ver outra coisa? Você pode [criar a sua própria tela](#sua-própria-tela), programando ou não.
 
 Quando um serviço cai, a tela de status assume o painel por 10 minutos e depois continua vermelha na vez dela (a playlist
 precisa estar rodando). **Hold the panel for** muda esse tempo na Status, Disks, Backups e Anomaly; 0 segura até
@@ -35,6 +37,21 @@ Downloads, Watching, New Media e Anomaly são puladas na playlist quando não h�
 Só Downloads, Watching, New Media e o teste de velocidade precisam de chave de API, e AdGuard de senha.
 
 Seu celular também pode ser avisado [quando um disco piora](#aviso-no-celular-opcional).
+
+## De onde vêm os dados
+
+| Fonte | O que as telas leem | De quanto em quanto tempo |
+| --- | --- | --- |
+| Uptime Kuma | a página de status pública: estado, ping e certificado de cada serviço | 20 s |
+| Seus servidores | um JSON pequeno que cada um envia por SSH a cada 30 s: CPU, RAM, disco, temperatura, saúde SMART dos discos e data do último backup | 5 s |
+| qBittorrent | os downloads em andamento | 5 s |
+| Jellyfin | quem está assistindo; os filmes e episódios mais novos | 15 s; 10 min |
+| AdGuard Home | total de consultas e quantas bloqueou nas últimas 24 horas | 1 min |
+| Speedtest Tracker | o último resultado; a tela não inicia um teste | 5 min |
+| Open-Meteo | o clima, que o DeskDot consulta | 10 min |
+
+As telas só leem, e só enquanto uma que precisa daquela fonte está em uso. Nada muda nos seus serviços. O clima é a única
+fonte fora da sua rede: escolha a cidade no DeskDot, ou ele descobre o lugar pelo seu endereço IP, com o ip-api.com.
 
 ## Você precisa de
 
@@ -185,11 +202,13 @@ O painel do DeskDot não tem login. Por padrão, ele só abre na própria máqui
 
 ## Sua própria tela
 
+Você pode criar uma tela com o que importa para você e usar junto com estas:
+
 - **Sem programar**: no painel do DeskDot, abra o **Text Studio** e coloque textos, hora e clima clicando na prévia.
 - **De um script**: mande um texto para a tela **Custom**, na máquina do DeskDot:
   `curl -H 'Content-Type: application/json' -d '{"text":"OLA"}' http://127.0.0.1:8765/api/custom/ola`
-- **Com os números dos seus servidores**: um arquivo Python pequeno, com um
-  [exemplo pronto](CONTRIBUTING.md#your-own-screen) (em inglês).
+- **Com qualquer fonte acima, ou um arquivo seu**: um arquivo Python pequeno. Tem um
+  [exemplo pronto](CONTRIBUTING.md#your-own-screen) (em inglês) para copiar e mudar.
 
 ## Contribuir
 

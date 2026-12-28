@@ -64,7 +64,22 @@ class MyMemory(HostApp):
 
 Save it as `homelab_mine.py` next to `homelab.py` in DeskDot's `plugins/` folder and restart DeskDot. Keep a name that
 starts with `homelab_`: DeskDot loads the files in alphabetical order, and this one needs `homelab.py` first. Updates do not
-touch it. For Uptime Kuma, start from `HomelabStatus` in `services.py`.
+touch it.
+
+What your screen can read:
+
+| Data | Start from | Then use |
+| --- | --- | --- |
+| a server, or any JSON file | `HostApp` | `self.data(path)`: every field of the file |
+| Uptime Kuma | `KumaApp`, with `KumaSettings` | `self.monitors()`: `name` (in capitals), `status`, `ping`... of each service |
+| what DeskDot has, such as `weather` | `HomelabApp`, with `uses = ("weather",)` | `self.provider("weather").value` |
+| another program | a new provider, like the ones in `providers.py`, added to DeskDot's list as in `__init__.py` | [DeskDot's guide](https://github.com/shivpatel2468/idotmatrix/blob/main/docs/APP_SDK.md) |
+
+The first two are `None` when there was no news for 2 minutes, and the last ones until the first answer. So a script that
+writes `{"battery": 80}` to a file every minute is enough for a new screen: `self.data(path)["battery"]`.
+
+To take over the panel when something is wrong, see how `HomelabDisks` in `servers.py` uses `AlertApp`. If your screen could
+help others, send it in a pull request.
 
 ## Ideas
 
