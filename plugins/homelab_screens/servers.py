@@ -12,7 +12,7 @@ from deskdot.gfx import Frame
 from deskdot.gfx.font import measure
 
 from .base import HOLD, MORE, AlertApp, HomelabSettings, HostApp, HostsSettings, KumaApp, LimitSettings
-from .draw import AMBER, BLUE, GREEN, GREY, RED, TRACK, WHITE, heading, large, short_age
+from .draw import AMBER, BLUE, GREEN, GREY, RED, TRACK, WHITE, heading, large, short_age, shorten, with_label
 from .rules import DAY, UP, Disk, disk_color, disk_health, host_anomalies, is_number, ping_anomaly
 
 
@@ -76,9 +76,11 @@ class HomelabHosts(HostApp):
     def render(self, f: Frame, t: float) -> None:
         for i, (label, _) in enumerate(self.rows()):
             f.text(0, 8 + i * 6, label[0], GREY)
-        for right, (title, path) in zip((18, 31), self.page(t, pairs(self.hosts())), strict=False):
+        shown = self.page(t, pairs(self.hosts()))
+        names = [min(18, 29 - measure(shown[1][0], "tiny")) if len(shown) > 1 else 18, 31]  # two columns between them
+        for right, name, (title, path) in zip((18, 31), names, shown, strict=False):
             d = self.data(path)
-            f.text_right(right, 0, title, BLUE if d else AMBER)
+            f.text_right(name, 0, shorten(title, name + 1), BLUE if d else AMBER)
             for i, (_, key) in enumerate(self.rows()):
                 text, color = self.number(d or {}, key)
                 f.text_right(right, 8 + i * 6, text, color if d else AMBER)
@@ -218,12 +220,12 @@ class HomelabBackups(AlertApp, HostApp):
             found.sort(key=lambda x: x[1] is None or not self.late(x[1]))
         for i, (title, age) in enumerate(self.page(t, pairs(found), (urgent + 1) // 2)):
             y = 10 + i * 12
-            f.text(0, y, title, GREY)
+            text = "--" if age is None else self.tr["never"] if age == float("inf") else short_age(age)
+            color = AMBER if age is None else RED if self.late(age) else GREEN
+            f.text(0, y, shorten(title, 30 - measure(text, "tiny")), GREY)
+            f.text_right(31, y, text, color)
             if age is None:
-                f.text_right(31, y, "--", AMBER)
                 continue
-            color = RED if self.late(age) else GREEN
-            f.text_right(31, y, self.tr["never"] if age == float("inf") else short_age(age), color)
             f.bar(0, y + 7, 32, 2, min(1.0, age / (self.settings.days * DAY)), color, track=TRACK)
 
 
@@ -289,7 +291,7 @@ class HomelabAnomaly(AlertApp, KumaApp, HostApp):
             name, text, full = tr["net"], f"{v:.0f}MS", max(200.0, v)
         else:
             label = {"disk": tr["disk"], "temp": "TEMP"}.get(a["key"], a["key"].upper())
-            name, full = f"{a['host']} {label}", 100.0
+            name, full = with_label(a["host"], f" {label}"), 100.0
             text = f"{v:.0f}" + ("°C" if a["key"] == "temp" else "%")
         heading(f, 9, name, WHITE)
         large(f, 16, text, color)

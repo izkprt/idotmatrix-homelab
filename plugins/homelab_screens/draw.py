@@ -15,19 +15,41 @@ def heading_width(text: str) -> int:
     return measure(text, "tiny") - 2 * text.count("I")
 
 
+def shorter(name: str) -> str:
+    """One letter less. A number at the end stays: PVE1 becomes PV1."""
+    return name[:-2] + name[-1] if name[-1].isdigit() else name[:-1]
+
+
+def shorten(name: str, room: int) -> str:
+    """As much of it as fits in these columns: N, M and W are wider than the others."""
+    while len(name) > 1 and measure(name, "tiny") > room:
+        name = shorter(name)
+    return name
+
+
+def with_label(name: str, label: str) -> str:
+    """Both in a heading, such as NAS DISK. The name loses letters if they do not fit."""
+    while len(name) > 1 and heading_width(name + label) - 2 * label.count(" ") > 32:
+        name = shorter(name)
+    return name + label
+
+
 def heading(f: Frame, y: int, text: str, color: RGB) -> None:
-    """Centred tiny text; when it would touch the edges, every I becomes a single column."""
+    """Centred tiny text; when it would touch the edges, every I becomes a single column, and then a space narrows."""
     if measure(text, "tiny") <= 31:
         f.text_center(y, text, color)
         return
-    x = (32 - heading_width(text)) // 2
+    text = text if " " in text else with_label(text, "")
+    spaces = text.count(" ")
+    thin = min(2, max(0, heading_width(text) - 32)) if spaces else 0
+    x = (32 - heading_width(text) + thin * spaces) // 2
     for c in text:
         if c == "I":
             f.vline(x, y, 5, color)
             x += 2
         else:
             f.text(x, y, c, color)
-            x += measure(c, "tiny") + 1
+            x += measure(c, "tiny") + 1 - (thin if c == " " else 0)
 
 
 def large(f: Frame, y: int, text: str, color: RGB, room: int = 32) -> None:

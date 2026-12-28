@@ -12,6 +12,7 @@ from PIL import Image
 import plugin
 from deskdot.engine.app import REGISTRY
 from deskdot.gfx import Frame
+from deskdot.gfx.font import measure
 from homelab_screens.base import language
 from scenes import (
     ADS,
@@ -310,6 +311,43 @@ class ManyServers(unittest.TestCase):
                 for t, _ in enumerate(s.turn(3)):
                     seen.update(words(s, t / 2))
             self.assertLessEqual(set(names), seen, app)
+
+    def test_wide_letters_do_not_touch(self):
+        """N, M and W are wider: NUVEM and 10D need more than the 32 columns."""
+
+        def gap(px, y, left, right):
+            a, b = ((px[y : y + 5] == color).all(2).any(0).nonzero()[0] for color in (left, right))
+            return b.min() - a.max() - 1
+
+        names = ("NAS", "NUV", "MMM", "WMN", "PV1", "III", "N", "NUVEM", "MMMMM", "PVE10", "MWMW9")
+        for a, b in itertools.product(names, repeat=2):  # the second one sends nothing, so it is amber
+            s = Screen("homelab_hosts", files={"/a": [load()]}, path="/a", path2="/b", title=a[:3], title2=b[:3])
+            self.assertGreaterEqual(gap(s.draw().px, 0, plugin.draw.BLUE, plugin.draw.AMBER), 2, (a, b))
+        ages = ((None, plugin.draw.GREEN), (0, plugin.draw.GREEN), (10, plugin.draw.RED), (400, plugin.draw.RED))
+        for name, (days, color), lang in itertools.product(names, ages, LANGUAGES):
+            files = {"/a": [load(backup=None if days is None else NOW - days * DAY)]}  # None = there was never one
+            px = Screen("homelab_backups", files=files, path="/a", title=name, lang=lang).draw().px
+            self.assertGreaterEqual(
+                gap(px, 10, plugin.draw.GREY, color if days is not None else plugin.draw.RED), 2, name
+            )
+
+    def test_headings_fit(self):
+        class Paper:
+            def text(self, x, y, text, color):
+                columns.extend((x, x + measure(text) - 1))
+
+            def text_center(self, y, text, color):
+                self.text((32 - measure(text)) // 2, y, text, color)
+
+            def vline(self, x, y, h, color):
+                columns.append(x)
+
+        names = ("NAS", "SRV", "MMM", "WMN", "PV1", "PROXMOX1", "SERVIDOR", "MMMMMMMM", "IIIIIIII")
+        for name, label in itertools.product(names, ("", " CPU", " RAM", " TEMP", " DISK", " DISCO")):
+            columns = []
+            plugin.draw.heading(Paper(), 0, plugin.draw.with_label(name, label), (1, 1, 1))
+            self.assertTrue(0 <= min(columns) and max(columns) <= 31, (name, label, columns))
+            self.assertTrue(plugin.draw.with_label(name, label).endswith(label))
 
     def test_the_list(self):
         found = Screen("homelab_disks", more=" Média = /a b.json \n\n/var/x/nas.json\n=\nNO PATH=\n x=y=/c").ask(
