@@ -3,6 +3,7 @@
 #
 #   install.sh                on the DeskDot machine: installs the screens, or updates them
 #   install.sh server         on each server: sends its numbers to the DeskDot machine every 30 seconds
+#   install.sh undo           on the DeskDot machine: back to the screens before the last update
 #   install.sh allow NAME KEY on the DeskDot machine: the line that `server` shows
 #   install.sh remove [NAME]  takes away what this installed here, or only one server on the DeskDot machine
 #
@@ -259,13 +260,34 @@ put_back() {
   SWAPPING=
   say "Something went wrong. Putting back what was there..." "Algo deu errado. Devolvendo o que estava lá..."
   systemctl stop "$SERVICE" || :
-  put "$DATA/previous" || :
+  put "$DATA/now" || :
   systemctl start "$SERVICE" || :
   if wait_for alone; then
+    rm -rf "$DATA/now"
     say "DeskDot is running again, as it was before." "O DeskDot voltou a funcionar, como estava antes."
   else
     say "DeskDot did not answer. See: journalctl -u $SERVICE" "O DeskDot não respondeu. Veja: journalctl -u $SERVICE"
   fi
+}
+
+swap() { # puts the screens of a folder in place of the ones of now, which become the previous ones
+  rm -rf "$DATA/now"
+  mkdir "$DATA/now"
+  for PART in homelab.py homelab_screens; do
+    [ ! -e "$PLUGINS/$PART" ] || cp -R "$PLUGINS/$PART" "$DATA/now/"
+  done
+  SWAPPING=1
+  systemctl stop "$SERVICE"
+  put "$1"
+  systemctl start "$SERVICE"
+  wait_for up || exit 1 # finish() puts everything back
+  SWAPPING=
+  rm -rf "$DATA/previous"
+  mv "$DATA/now" "$DATA/previous"
+}
+
+save_panel() { # the version that is there now, and the one before
+  printf 'LANGUAGE=%s\nVERSION=%s\nPREVIOUS=%s\n' "$TONGUE" "$1" "$2" > "$CONF/panel.conf"
 }
 
 same_screens() {
@@ -302,22 +324,14 @@ EOF
   mkdir -p "$CONF" "$DATA"
   if same_screens && api up; then
     say "The screens are already the ones of $VERSION." "As telas já são as da $VERSION."
+    save_panel "$VERSION" "$(saved PREVIOUS panel)"
   else
-    rm -rf "$DATA/previous"
-    mkdir "$DATA/previous"
-    for PART in homelab.py homelab_screens; do
-      [ ! -e "$PLUGINS/$PART" ] || cp -R "$PLUGINS/$PART" "$DATA/previous/"
-    done
-    SWAPPING=1
-    systemctl stop "$SERVICE"
-    put "$TMP/new"
-    systemctl start "$SERVICE"
-    wait_for up || exit 1 # finish() puts everything back
-    SWAPPING=
-    say "Screens of $VERSION installed. The previous ones are in $DATA/previous" \
-      "Telas da $VERSION instaladas. As anteriores estão em $DATA/previous"
+    swap "$TMP/new"
+    say "Screens of $VERSION installed." "Telas da $VERSION instaladas."
+    [ ! -f "$DATA/previous/homelab.py" ] ||
+      say "To go back to the ones before, run this script with: undo" "Para voltar às de antes, rode este script com: undo"
+    save_panel "$VERSION" "$(saved VERSION panel)"
   fi
-  printf 'LANGUAGE=%s\nVERSION=%s\n' "$TONGUE" "$VERSION" > "$CONF/panel.conf"
 
   if [ -z "$(api address)" ]; then
     [ -z "$FIRST" ] || api language "$TONGUE" || :
@@ -327,6 +341,17 @@ EOF
 To show the numbers of a server, run this script there with: server" \
     "Pronto. Agora ponha as telas que quiser na playlist, no painel do DeskDot.
 Para mostrar os números de um servidor, rode este script nele com: server"
+}
+
+undo() {
+  [ -f "$DATA/previous/homelab.py" ] ||
+    die "There is no previous version here. Nothing was changed." "Não há uma versão anterior aqui. Nada foi mudado."
+  find_deskdot
+  swap "$DATA/previous"
+  save_panel "$(saved PREVIOUS panel)" "$(saved VERSION panel)"
+  OLD=$(saved VERSION panel) # unknown if they were installed by hand
+  say "Back to the screens ${OLD:+of }${OLD:-from before}. To undo this, run it again." \
+    "De volta às telas ${OLD:+da }${OLD:-de antes}. Para desfazer isto, rode de novo."
 }
 
 connect_kuma() {
@@ -629,10 +654,11 @@ main() {
   case ${1:-} in
     "") install_screens ;;
     server) install_server ;;
+    undo) undo ;;
     allow) allow_server "${2:-}" "${3:-}" ;;
     remove) remove "${2:-}" ;;
-    *) die "Use: install.sh [server | allow NAME KEY | remove [NAME]]" \
-      "Use: install.sh [server | allow NOME CHAVE | remove [NOME]]" ;;
+    *) die "Use: install.sh [server | undo | allow NAME KEY | remove [NAME]]" \
+      "Use: install.sh [server | undo | allow NOME CHAVE | remove [NOME]]" ;;
   esac
 }
 

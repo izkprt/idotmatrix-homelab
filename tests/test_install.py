@@ -328,12 +328,65 @@ class OnTheDeskDotMachine(Install):
                 self.assertEqual({k: now["status"][k] for k in ("url", "slug", "hold")},
                                  {"url": "http://mine", "slug": "mine", "hold": 7})  # fmt: skip
 
-    def interrupted(self, how, steps):
+    def test_goes_back_and_forth(self):
+        box = Box(self).with_deskdot(self)
+        self.assertIn("no previous version", self.failed(box.install("undo", lang="en")))
+        self.assertEqual(box.files("app/plugins"), ["other.py"])
+        self.worked(box.install(lang="en"))
+        self.assertIn("no previous version", self.failed(box.install("undo")))
+        self.assertIn("status", box.screens())
+        box.stop_deskdot()
+        box.put_screens(self, "v1.5.1")
+        box.write("etc/homelab-screens/panel.conf", "LANGUAGE=en\nVERSION=v1.5.1\n")  # as its installer left it
+        box.start_deskdot()
+        old = {f: box.read(f"app/plugins/{f}") for f in box.files("app/plugins")}
+        self.assertIn("undo", self.worked(box.install()))
+        new = {f: box.read(f"app/plugins/{f}") for f in box.files("app/plugins")}
+        self.assertNotEqual(old, new)
+        box.api("apps/homelab_disks/settings", {"more": "NAS=/nas.json", "title": "MINE"})
+        version = re.search(r"^VERSION=(v\S+)", (ROOT / "install.sh").read_text(), re.M)[1]
+        for files, now in ((old, "v1.5.1"), (new, version), (old, "v1.5.1")):
+            self.assertIn(f"Back to the screens of {now}", self.worked(box.install("undo")))
+            self.assertEqual({f: box.read(f"app/plugins/{f}") for f in box.files("app/plugins")}, files)
+            self.assertIn(f"VERSION={now}\n", box.read("etc/homelab-screens/panel.conf"))
+            self.assertEqual({k: box.screens()["disks"][k] for k in ("more", "title")},
+                             {"more": "NAS=/nas.json", "title": "MINE"})  # fmt: skip
+        self.assertIn("installed", self.worked(box.install()))  # and an update still works
+        self.assertEqual({f: box.read(f"app/plugins/{f}") for f in box.files("app/plugins")}, new)
+        self.worked(box.install("remove", yes="y"))
+        self.assertEqual(box.files("etc") + box.files("var"), [])
+
+    def test_a_previous_version_that_fails_is_not_kept(self):
+        box = Box(self).with_deskdot(self)
+        self.worked(box.install(lang="en"))
+        good = box.read("app/plugins/homelab.py")
+        box.write(
+            "var/lib/homelab-screens/previous/homelab.py", "import sys\nif 'serve' in sys.argv:\n    raise OSError\n"
+        )
+        self.assertIn("as it was before", self.failed(box.install("undo")))
+        self.assertFalse((box.root / "var/lib/homelab-screens/now").exists())
+        self.assertEqual(box.read("app/plugins/homelab.py"), good)
+        self.assertIn("status", box.screens())
+
+    def test_a_failed_update_keeps_the_previous_version(self):
+        box = Box(self).with_deskdot(self)
+        good = box.read("copy/plugins/homelab.py")
+        self.worked(box.install(lang="en"))
+        box.write("copy/plugins/homelab.py", f"{good}# 2\n")
+        self.worked(box.install())
+        box.write("copy/plugins/homelab.py", "import sys\nif 'serve' in sys.argv:\n    raise OSError\n" + good)
+        self.failed(box.install())
+        self.worked(box.install("undo"))
+        self.assertEqual(box.read("app/plugins/homelab.py"), good)
+
+    def interrupted(self, how, steps, *args):
         """Something happens at each copy, stop and start: DeskDot must be running with the screens it had."""
         box = Box(self).with_deskdot(self)
         self.worked(box.install(lang="en"))
-        good = {f: box.read(f"app/plugins/{f}") for f in box.files("app/plugins")}
         box.write("copy/plugins/homelab.py", box.read("copy/plugins/homelab.py") + "# new\n")
+        if args:  # going back needs a previous one
+            self.worked(box.install())
+        good = {f: box.read(f"app/plugins/{f}") for f in box.files("app/plugins")}
         (box.root / "bin/systemctl").rename(box.root / "bin/systemctl.real")
         for tool, real in (("cp", "/usr/bin/cp"), ("systemctl", f"{box.root}/bin/systemctl.real")):
             box.tool(
@@ -347,17 +400,26 @@ exec {real} "$@"''',
         for step in range(1, steps + 1):
             with self.subTest(step=step):
                 box.write("step", f"{step}\n")
-                self.failed(box.install())
+                self.failed(box.install(*args))
                 self.assertEqual({f: box.read(f"app/plugins/{f}") for f in box.files("app/plugins")}, good)
                 self.assertIn("status", box.screens())
         box.write("step", "99\n")
-        self.worked(box.install())
+        self.worked(box.install(*args))
+        self.assertNotEqual(box.read("app/plugins/homelab.py"), good["homelab.py"])
+
+    FULL = 'case $0 in */cp) echo "cp: No space left on device" >&2; esac; exit 1'
 
     def test_stopped_at_any_step(self):
         self.interrupted("kill -TERM $PPID", 7)
 
     def test_full_disk_at_any_step(self):
-        self.interrupted('case $0 in */cp) echo "cp: No space left on device" >&2; esac; exit 1', 7)
+        self.interrupted(self.FULL, 7)
+
+    def test_going_back_stopped_at_any_step(self):
+        self.interrupted("kill -TERM $PPID", 6, "undo")
+
+    def test_going_back_with_a_full_disk_at_any_step(self):
+        self.interrupted(self.FULL, 6, "undo")
 
     def test_the_connection_is_lost(self):
         """The terminal goes away with DeskDot stopped: the messages have nowhere to go, but DeskDot must come back."""
@@ -393,6 +455,15 @@ exec {real} "$@"''',
                 self.assertIn("status", box.screens())
                 self.assertEqual(box.read("app/plugins/homelab.py"), good)
                 self.assertEqual(list((box.root / "tmp").iterdir()), [])
+        box.write("copy/plugins/homelab.py", f"{good}# another\n")
+        self.worked(box.install())
+        for at in ("stop", "start"):
+            with self.subTest(f"undo, {at}"):
+                lose_it(at, "undo")
+                self.assertIn("status", box.screens())
+                self.assertEqual(box.read("app/plugins/homelab.py"), f"{good}# another\n")
+        self.worked(box.install("undo"))
+        self.assertEqual(box.read("app/plugins/homelab.py"), good)
         # the same when what reads its messages ends first, as in `| head -1`
         subprocess.run(f"sh {box.root}/copy/install.sh | true", shell=True, env=box.env, check=True)
         self.assertEqual(list((box.root / "tmp").iterdir()), [])
