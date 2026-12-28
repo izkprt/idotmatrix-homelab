@@ -11,12 +11,13 @@ from deskdot.engine import register
 from deskdot.gfx import Frame, scale
 from deskdot.gfx.font import measure
 
-from .base import KumaApp, KumaSettings
+from .base import MAIN_LANGUAGE, KumaApp, KumaSettings
 from .draw import AMBER, BLUE, GREEN, RED, WHITE, heading, large, speed_text
 from .rules import DOWN, PENDING, SPEED_STALE, UP
 
 
 class StatusSettings(KumaSettings):
+    lang: str = MAIN_LANGUAGE
     takeover: bool = Field(True, title="Take over the panel on an outage")
 
 

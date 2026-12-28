@@ -18,7 +18,7 @@ Issues and pull requests are welcome, in English or Portuguese.
 - The scripts are plain `sh`, checked with [ShellCheck](https://www.shellcheck.net/) and tested on a made-up machine in
   `tests/test_scripts.py`.
 - Texts are in the `TEXT`, `DAYS` and `CONDITIONS_PT` tables of `texts.py`. A new language needs an entry in `TEXT` and `DAYS`
-  and an option in `LANGUAGE` in `base.py`. The font has no accents.
+  and an option in `LANGUAGES` in `base.py`. The font has no accents.
 - When reporting a bug, include the DeskDot version and its log. Remove addresses, keys and names first.
 
 ## Your own screen
@@ -52,7 +52,7 @@ class MyMemory(HostApp):
     Settings = MemorySettings
 
     def render(self, f, t):  # the panel is 32x32; x goes right, y goes down
-        heading(f, 1, WORDS[self.settings.lang], BLUE)
+        heading(f, 1, WORDS[self.lang], BLUE)
         d = self.data(self.settings.path)
         if d is None:  # no file, or it is too old
             self.message(f, "nodata", AMBER)

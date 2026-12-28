@@ -28,7 +28,7 @@ Quando um serviço cai, a tela de status assume o painel até ele voltar (a play
 Se os dados param de chegar, as telas avisam em vez de mostrar números velhos: em até dois minutos, ou meia hora na New
 Media.
 
-Downloads, Watching, New Media e Anomaly são puladas na playlist quando não há nada para mostrar. Textos em português ou inglês.
+Downloads, Watching, New Media e Anomaly são puladas na playlist quando não há nada para mostrar.
 Só Downloads, Watching e New Media precisam de chave de API, e AdGuard de senha.
 
 Seu celular também pode ser avisado [quando um disco piora](#aviso-no-celular-opcional).
@@ -47,7 +47,8 @@ Feche o app do celular: quem precisa ficar conectado à tela é o DeskDot.
 2. Baixe o [`homelab.zip`](https://github.com/izkprt/idotmatrix-homelab/releases/latest/download/homelab.zip), descompacte na
    pasta `plugins/` do DeskDot e reinicie o DeskDot. A pasta precisa ter `homelab.py` e `homelab_screens` lado a lado.
 3. No painel do DeskDot, abra **Homelab Status**, **Homelab Internet** e **Homelab Clock** e preencha o endereço do Uptime Kuma
-   (`http://kuma.local:3001`), o slug da página (a parte depois de `/status/`) e o idioma.
+   (`http://kuma.local:3001`) e o slug da página (a parte depois de `/status/`). O idioma que você escolher na
+   **Homelab Status**, português ou inglês, vale para todas as telas; cada uma também pode ter o seu.
 4. Coloque as telas na playlist e dê play.
 
 Um monitor novo aparece sozinho quando você o coloca nessa página de status do Uptime Kuma. Cabem 48 pontinhos; acima

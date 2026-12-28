@@ -27,7 +27,7 @@ Your homelab status on a 32x32 iDotMatrix Bluetooth panel. A plugin for [DeskDot
 When a service goes down, the status screen takes over the panel until it is back (the playlist must be running).
 If the data stops arriving, the screens say so instead of showing old numbers: within two minutes, or half an hour in New Media.
 
-Downloads, Watching, New Media and Anomaly are skipped in the playlist when there is nothing to show. Texts in English or Portuguese.
+Downloads, Watching, New Media and Anomaly are skipped in the playlist when there is nothing to show.
 Only Downloads, Watching and New Media need an API key, and AdGuard a password.
 
 Your phone can also be warned [when a disk gets worse](#phone-alert-optional).
@@ -46,7 +46,8 @@ Close the phone app: DeskDot has to hold the panel's connection.
 2. Download [`homelab.zip`](https://github.com/izkprt/idotmatrix-homelab/releases/latest/download/homelab.zip), unzip it into
    DeskDot's `plugins/` folder and restart DeskDot. The folder must have `homelab.py` and `homelab_screens` side by side.
 3. In the DeskDot studio, open **Homelab Status**, **Homelab Internet** and **Homelab Clock** and set the Uptime Kuma address
-   (`http://kuma.local:3001`), the status page slug (the part after `/status/`) and the language.
+   (`http://kuma.local:3001`) and the status page slug (the part after `/status/`). The language you choose in **Homelab
+   Status**, English or Portuguese, is used by all the screens; each one can also have its own.
 4. Add the screens to the playlist and press play.
 
 A new monitor shows up on its own once you add it to that status page in Uptime Kuma. There is room for 48 dots; above

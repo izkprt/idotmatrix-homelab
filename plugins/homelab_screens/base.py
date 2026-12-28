@@ -14,7 +14,9 @@ from .draw import AMBER, BLUE, GREEN, GREY, RED, RGB, heading
 from .rules import DOWN, MAINTENANCE, PENDING, STALE_AFTER, UP, limits
 from .texts import TEXT, plain
 
-LANGUAGE = Choice("en", {"en": "English", "pt": "Portugues"}, title="Language")
+LANGUAGES = {"en": "English", "pt": "Portugues"}
+MAIN_LANGUAGE = Choice("en", LANGUAGES, title="Language of all Homelab screens")
+LANGUAGE = Choice("auto", {"auto": "Same as Homelab Status", **LANGUAGES}, title="Language")
 
 
 class HomelabSettings(AppSettings):
@@ -45,6 +47,17 @@ def secret(title: str, description: str) -> Any:
     return Field("", max_length=80, title=title, description=description, json_schema_extra=extra)
 
 
+def language(app: App) -> str:
+    """The language of this screen, or the one chosen in Homelab Status."""
+    lang = app.settings.lang
+    if lang == "auto":
+        try:
+            lang = app.ctx._engine.base_settings("homelab_status").get("lang")
+        except AttributeError:  # a bare preview
+            lang = None
+    return lang if lang in LANGUAGES else "en"
+
+
 class HomelabApp(App):
     """What the screens share. `on_start` tells the providers what this screen needs."""
 
@@ -67,8 +80,12 @@ class HomelabApp(App):
             return None
 
     @property
+    def lang(self) -> str:
+        return language(self)
+
+    @property
     def tr(self) -> dict[str, str]:
-        return TEXT[self.settings.lang]
+        return TEXT[self.lang]
 
     def message(self, f: Frame, key: str, color: RGB = AMBER, y: int = 14) -> None:
         f.text_center(y, self.tr[key], color)

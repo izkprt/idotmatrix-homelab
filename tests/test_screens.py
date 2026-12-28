@@ -2,6 +2,7 @@
 
 import itertools
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import numpy as np
@@ -9,6 +10,7 @@ from PIL import Image
 
 import plugin
 from deskdot.engine.app import REGISTRY
+from homelab_screens.base import language
 from scenes import (
     ADS,
     ALL_UP,
@@ -192,6 +194,27 @@ class Settings(unittest.TestCase):
         for web, wait in ((ADS, 60), (failing(ADS, 401), 3600), (failing(ADS, 500), 60)):
             s = Screen("homelab_adguard", web=web, **GUARD)
             self.assertEqual(s.providers["homelab_adguard"].next_interval(), wait)
+
+    def test_one_language_for_all_screens(self):
+        def words(name, lang, main):
+            s = Screen(name, lang=lang)
+            saved = {"homelab_status": {"lang": main} if main else {}}
+            s.app.ctx._engine = SimpleNamespace(base_settings=lambda app: saved.get(app, {}))
+            return language(s.app)
+
+        for name in (i for i in REGISTRY if i.startswith("homelab_") and i != "homelab_status"):
+            self.assertEqual(REGISTRY[name].Settings().lang, "auto", name)
+            for lang, main, found in (
+                ("auto", "pt", "pt"),
+                ("auto", "en", "en"),
+                ("auto", None, "en"),
+                ("auto", "xx", "en"),
+                ("en", "pt", "en"),
+                ("pt", "en", "pt"),
+            ):
+                self.assertEqual(words(name, lang, main), found, (name, lang, main))
+            self.assertEqual(language(Screen(name).app), "en", "a bare preview")
+        self.assertEqual(REGISTRY["homelab_status"].Settings().lang, "en")
 
     def test_secrets_are_masked(self):
         for name in (i for i in REGISTRY if i.startswith("homelab_")):
