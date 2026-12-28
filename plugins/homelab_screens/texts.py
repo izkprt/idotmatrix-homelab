@@ -35,9 +35,12 @@ CONDITIONS_PT = {
 
 
 def short_names(names: list[str], room: int) -> list[str]:
-    """Cut to fit. When two would look the same, the last letter stays: PVE1 and PVE2 become PV1 and PV2."""
+    """Cut to fit. The last letter stays if it is a number, or if two would look the same: PVE1 becomes PV1."""
     cut = [name[:room] for name in names]
-    return [c if n == c or cut.count(c) == 1 else n[: room - 1] + n[-1] for n, c in zip(names, cut, strict=True)]
+    return [
+        n[: room - 1] + n[-1] if n != c and (n[-1].isdigit() or cut.count(c) > 1) else c
+        for n, c in zip(names, cut, strict=True)
+    ]
 
 
 def plain(text: str) -> str:

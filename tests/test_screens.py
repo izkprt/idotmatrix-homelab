@@ -321,7 +321,7 @@ class ManyServers(unittest.TestCase):
         self.assertEqual(Screen("homelab_backups", path="", more="").ask("hosts"), [])
 
     def test_names_that_do_not_fit(self):
-        for app, cut in (("hosts", ["A", "B", "PV1", "PV2", "CLO"]), ("backups", ["A", "PVE1", "PVE2", "CLOUD"])):
+        for app, cut in (("hosts", ["A", "B", "PV1", "PV2", "CL9"]), ("backups", ["A", "PVE1", "PVE2", "CLOU9"])):
             found = Screen(f"homelab_{app}", more="PVE1=c\nPVE2=d\nCloud9=e").ask("hosts")
             self.assertEqual([name for name, _ in found], cut)
 
@@ -340,6 +340,8 @@ class ManyServers(unittest.TestCase):
         files = {p: lately(temp=91) for p in "abcde"}
         s = Screen("homelab_anomaly", files=files, more=MORE, **TWO)
         self.assertEqual({a["host"] for a in s.ask("found")}, {"NAS", "PI", "PV1", "PV2", "CLO"})
+        same = Screen("homelab_hosts", more="cloud=c\nclose=d").ask("hosts")
+        self.assertEqual([name for name, _ in same], ["A", "B", "CLD", "CLE"])
         self.assertEqual(len({"".join(words(s, t)) for t in range(0, 30, 6)}), 5)
 
     def test_what_is_kept_of_each_server_is_small(self):

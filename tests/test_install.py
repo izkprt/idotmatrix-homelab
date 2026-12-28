@@ -70,6 +70,10 @@ exec sh "$BOX/command"
 """
 
 
+def git(*args):
+    return subprocess.run(["git", "-C", ROOT, *args], capture_output=True, check=False).stdout
+
+
 class Kuma(BaseHTTPRequestHandler):
     def do_GET(self):
         names = ["Router", "Internet"] if "home" in self.path else ["Router", "Fibre"]
@@ -172,9 +176,28 @@ class Box:
         self.write("service/WorkingDirectory", f"{app}\n")
         run = f"{app}/deskdot serve --config {app}/deskdot.toml"
         self.write("service/ExecStart", f"{{ path={app}/deskdot ; argv[]={run} ; ignore_errors=no ; pid=1 }}\n")
-        subprocess.run([self.root / "bin" / "systemctl", "start", "deskdot"], env=self.env, check=True)
+        self.start_deskdot()
         test.addCleanup(self.stop)
         return self
+
+    def put_screens(self, test, tag):
+        """The screens of another version, in place of the ones that are there."""
+        files = git("archive", f"{tag}:plugins")
+        if not files:
+            test.skipTest("a copy without the tags")
+        plugins = self.root / "app/plugins"
+        for old in plugins.iterdir():
+            shutil.rmtree(old) if old.is_dir() else old.unlink()
+        with tarfile.open(fileobj=io.BytesIO(files)) as archive:
+            archive.extractall(plugins, filter="data")
+
+    def start_deskdot(self):
+        subprocess.run([self.root / "bin" / "systemctl", "start", "deskdot"], env=self.env, check=True)
+        for _ in range(100):
+            with socket.socket() as answers:
+                if answers.connect_ex(("127.0.0.1", self.port)) == 0:
+                    break
+            time.sleep(0.1)
 
     def stop_deskdot(self):
         subprocess.run([self.root / "bin" / "systemctl", "stop", "deskdot"], env=self.env, check=True)
@@ -289,9 +312,6 @@ class OnTheDeskDotMachine(Install):
         self.assertIn("status", box.screens())
 
     def test_updates_from_every_version(self):
-        def git(*args):
-            return subprocess.run(["git", "-C", ROOT, *args], capture_output=True, check=False).stdout
-
         tags = shutil.which("git") and git("tag", "--list", "v*").decode().split()
         if not tags:
             self.skipTest("a copy without the tags")
@@ -299,10 +319,7 @@ class OnTheDeskDotMachine(Install):
         for tag in tags:
             with self.subTest(tag):
                 box.stop_deskdot()
-                for old in (box.root / "app/plugins").iterdir():
-                    shutil.rmtree(old) if old.is_dir() else old.unlink()
-                with tarfile.open(fileobj=io.BytesIO(git("archive", f"{tag}:plugins"))) as files:
-                    files.extractall(box.root / "app/plugins", filter="data")
+                box.put_screens(self, tag)
                 before = box.files("app/plugins")
                 self.assertIn("installed", self.worked(box.install(lang="en")))
                 self.assertEqual(box.files("var/lib/homelab-screens/previous"), before)
@@ -493,9 +510,12 @@ class OnAServer(Install):
         self.worked(panel.install("allow", name, other, yes="y"))
         self.worked(second.install("server"))
 
-        # a third one has no room in the screens, and is told where its file is
+        # there is room for a third one, and for any other
         name, other = self.allow_line(self.failed(third.install("server", lang="en", panel="panel", name="third")))
-        self.assertIn("numbers/third.json", self.worked(panel.install("allow", name, other)))
+        for _ in range(2):  # twice is fine
+            self.assertIn("show it: hosts disks backups anomaly", self.worked(panel.install("allow", name, other)))
+        numbers = f"{panel.root}/var/lib/homelab-screens/numbers"
+        self.assertEqual(panel.screens()["disks"]["more"], f"THIRD={numbers}/third.json")
 
         # removing: the server stops, the panel forgets it, the others stay
         self.assertIn("remove pve", self.worked(first.install("remove", yes="y")))
@@ -503,7 +523,10 @@ class OnAServer(Install):
         self.worked(panel.install("remove", "pve"))
         self.assertEqual(panel.files("var/lib/homelab-screens/numbers"), ["media.json"])
         self.assertEqual((panel.screens()["host"]["path"], panel.screens()["host"]["title"]), ("data/host.json", ""))
-        self.assertIn("media.json", panel.screens()["hosts"]["path2"])
+        for app in ("hosts", "disks", "backups", "anomaly"):  # the third takes the place of the first
+            now = panel.screens()[app]
+            self.assertEqual((now["path"], now["more"]), (f"{numbers}/third.json", ""), app)
+            self.assertEqual((now["path2"], now["title"]), (f"{numbers}/media.json", "THIRD"[: len(now["title"])]), app)
         self.worked(second.install("server"))
 
     def test_screens_already_in_use_stay(self):
@@ -512,9 +535,47 @@ class OnAServer(Install):
         panel = Box(self).with_deskdot(self, apps)
         self.worked(panel.install(lang="en"))
         before = panel.screens()
-        said = self.worked(panel.install("allow", "pve", "ssh-ed25519 " + "A" * 68))
+        # the same server, that already sent its numbers in another way
+        said = self.worked(panel.install("allow", "x", "ssh-ed25519 " + "A" * 68))
         self.assertIn("already had other files", said)
         self.assertEqual(panel.screens(), before)
+        # another one is added to them, and taken away
+        said = self.worked(panel.install("allow", "pve", "ssh-ed25519 " + "B" * 68))
+        self.assertIn("show it: hosts disks backups anomaly", said)
+        for app, now in panel.screens().items():
+            self.assertTrue(now.items() >= {k: v for k, v in before[app].items() if k != "more"}.items(), app)
+        self.worked(panel.install("remove", "pve"))
+        after = panel.screens()
+        self.assertEqual([after[app].pop("more") for app in ("hosts", "disks", "backups", "anomaly")], [""] * 4)
+        for app, now in after.items():
+            self.assertEqual({k: now[k] for k in before[app]}, before[app])
+
+    def test_ten_servers(self):
+        panel = Box(self).with_deskdot(self)
+        self.worked(panel.install(lang="en"))
+        for i in range(10):
+            self.worked(panel.install("allow", f"pve{i}", f"ssh-ed25519 {str(i) * 68}"))
+        now = panel.screens()["hosts"]
+        self.assertEqual((now["title"], now["title2"], len(now["more"].splitlines())), ("PV0", "PV1", 8))
+        for i in (1, 5, 0):
+            self.worked(panel.install("remove", f"pve{i}"))
+        now = panel.screens()["hosts"]
+        self.assertEqual((now["title"], now["title2"]), ("PV3", "PV2"))
+        left = [line.partition("=")[0] for line in now["more"].splitlines()]
+        self.assertEqual(left, ["PVE4", "PVE6", "PVE7", "PVE8", "PVE9"])
+
+    def test_screens_of_before_with_two_servers_at_most(self):
+        """The line that a server shows can come from a newer version than the screens."""
+        panel = Box(self).with_deskdot(self)
+        panel.stop_deskdot()
+        panel.put_screens(self, "v1.5.1")
+        panel.start_deskdot()
+        self.assertEqual(len(panel.screens()), 13)
+        for i in range(3):
+            said = self.worked(panel.install("allow", f"pve{i}", f"ssh-ed25519 {str(i) * 68}"))
+        self.assertIn("already had other files", said)
+        self.assertNotIn("more", panel.screens()["hosts"])
+        self.worked(panel.install("remove", "pve0"))
 
     def test_the_key_only_writes_one_small_file(self):
         panel = Box(self).with_deskdot(self)

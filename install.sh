@@ -136,7 +136,11 @@ def change(app, **settings):
 
 
 def screens():
-    return {k[8:]: v for k, v in call("/state")["apps"].items() if k.startswith("homelab_")}
+    """The settings of each screen. DeskDot keeps them as they were saved, so what is newer has its default."""
+    fields = {x["id"]: x["schema"]["properties"] for x in call("/meta")["apps"]}
+    defaults = {x: {k: field.get("default") for k, field in fields[x].items()} for x in fields}
+    kept = call("/state")["apps"]
+    return {x[8:]: {**defaults.get(x, {}), **kept[x]} for x in kept if x.startswith("homelab_")}
 
 
 # how each screen comes: its files, its titles, and the room for a title
@@ -153,27 +157,51 @@ SERVERS = {
 }
 
 
+def cut(name, room):
+    """In the room of a title: PVE1 and PVE2 become PV1 and PV2 where only three letters fit."""
+    return name[: room - 1] + name[-1] if len(name) > room and name[-1].isdigit() else name[:room]
+
+
+def more(now):
+    """The rest of the servers of a screen, from its list with NAME=file on each line: [(name, file)]."""
+    lines = (line.rpartition("=") for line in now.get("more", "").splitlines())
+    return [(name.strip(), file.strip()) for name, _, file in lines if file.strip()]
+
+
 def point(name, path):
-    """Shows this file where a screen still has the example. Prints the screens that show it."""
+    """Shows this file in the screens, unless they show a server with its name. Prints the ones that show it."""
+    settings, name, ours = screens(), name.upper(), path.rpartition("/")[0] + "/"
     for app, (files, titles, room) in SERVERS.items():
-        now = screens()[app]
-        if path in (now[file] for file in files):
-            print(app)
-            continue
-        for file, title in zip(files, titles):
-            if now[file] == files[file]:
-                change(app, **{file: path}, **({title: name.upper()[:room]} if now[title] == titles[title] else {}))
-                print(app)
-                break
+        now = settings[app]
+        free = [pair for pair in zip(files, titles) if now[pair[0]] == files[pair[0]]]
+        used = [(now[t], now[f]) for f, t in zip(files, titles) if (f, t) not in free] + more(now)
+        if path not in (file for _, file in used):
+            if any(n.upper() in (name, cut(name, room)) for n, file in used if not file.startswith(ours)):
+                continue
+            if free:
+                file, title = free[0]
+                change(app, **{file: path}, **({title: cut(name, room)} if now[title] == titles[title] else {}))
+            elif "more" in now:
+                change(app, more="\n".join([*now["more"].splitlines(), f"{name}={path}"]))
+            else:
+                continue
+        print(app)
 
 
 def forget(path):
-    """Back to the example where a screen shows this file."""
-    for app, (files, titles, _) in SERVERS.items():
-        now = screens()[app]
+    """Takes this file away from the screens. The next one of the list takes its place, or else the example."""
+    settings = screens()
+    for app, (files, titles, room) in SERVERS.items():
+        now = settings[app]
+        rest, new = [x for x in more(now) if x[1] != path], {}
         for file, title in zip(files, titles):
             if now[file] == path:
-                change(app, **{file: files[file], title: titles[title]})
+                name, other = rest.pop(0) if rest else (titles[title], files[file])
+                new |= {file: other, title: cut(name, room)}
+        if rest != more(now):
+            new["more"] = "\n".join(map("=".join, rest))
+        if new:
+            change(app, **new)
 
 
 try:
