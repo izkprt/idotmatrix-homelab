@@ -197,6 +197,16 @@ class Check(unittest.TestCase):
                     house.engine.playlist.items.append(SimpleNamespace(app=name, settings={}, enabled=True))
                 self.assertEqual(house.check()[1], 0)
 
+    def test_anomaly_also_needs_its_uptime_kuma(self):
+        house = House(self, web={"http://kuma/api/status-page/default": 404}, playlist=("anomaly",))
+        for more, told in (
+            ({}, []),
+            (KUMA, ["! Anomaly - Uptime Kuma: not found (error 404)"]),
+        ):
+            house.apps["homelab_anomaly"] = {"title": "PV1", "path": house.sends("pve1"), **more}
+            lines, wrong = house.check()
+            self.assertEqual((wrong, [x for x in lines if x.startswith("!")]), (len(told), told))
+
     def test_versions(self):
         for answer, said in ((release("v99.0.0"), "(v99.0.0 is out: "), ({providers.RELEASE: 403}, f"v{VERSION}, ")):
             for playlist in ("status",), ():

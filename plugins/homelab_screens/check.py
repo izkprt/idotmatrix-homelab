@@ -130,8 +130,9 @@ def problems(app: HomelabApp, tr: dict[str, str]) -> list[str]:
     """What is wrong in this screen, besides servers that do not send: those have their own line."""
     if not isinstance(app, HostApp):
         return app.problems()
-    why = lacks(app) if chosen(app) else tr["none"]
-    return [*super(HostApp, app).problems(), *([why] if why else [])]  # the others, such as the ones of Uptime Kuma
+    why, of_servers = lacks(app) if chosen(app) else tr["none"], HostApp.problems(app)
+    others = [x for x in app.problems() if x not in of_servers]  # such as the ones of Uptime Kuma, in Anomaly
+    return [*others, *([why] if why else [])]
 
 
 async def report(engine: Any, lang: str) -> dict[str, Any]:
