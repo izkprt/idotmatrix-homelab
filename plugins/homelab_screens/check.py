@@ -54,7 +54,7 @@ TEXT = {
 
 def in_use(engine: Any, shared: dict[str, Any]) -> tuple[list[HomelabApp], list[HomelabApp]]:
     """The screens of the playlist, and the other ones that were already set up."""
-    ours = [name for name, cls in REGISTRY.items() if issubclass(cls, HomelabApp)]
+    ours = [name for name, cls in REGISTRY.items() if name.startswith("homelab_") and issubclass(cls, HomelabApp)]
 
     def screen(name: str, own: Any = None) -> Any:
         return REGISTRY[name](apart(engine, shared), engine._make_settings(name, own))
@@ -62,7 +62,7 @@ def in_use(engine: Any, shared: dict[str, Any]) -> tuple[list[HomelabApp], list[
     items = [item for item in engine.playlist.items if item.enabled and item.app in ours]
     listed = {(item.app, json.dumps(item.settings, sort_keys=True)): screen(item.app, item.settings) for item in items}
     others = [screen(name) for name in ours if name not in {item.app for item in items}]
-    ready = [app for app in others if (chosen(app) if isinstance(app, HostApp) else app.settings.url)]
+    ready = [app for app in others if (chosen(app) if isinstance(app, HostApp) else getattr(app.settings, "url", ""))]
     return list(listed.values()), ready
 
 

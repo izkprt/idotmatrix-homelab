@@ -182,6 +182,21 @@ class Check(unittest.TestCase):
         house.web[page] = 500
         self.assertEqual(house.check()[1], 1)
 
+    def test_a_screen_of_yours_does_not_break_it(self):
+        class Mine(check.HomelabApp):
+            Settings = REGISTRY["homelab_weather"].Settings
+            name = "Mine"
+
+            def problems(self):
+                raise RuntimeError
+
+        for name in ("homelab_mine", "mine"):  # without an address, or not one of these
+            with patch.dict(REGISTRY, {name: Mine}):
+                house = House(self, playlist=("status",), homelab_status=KUMA)
+                if name == "mine":
+                    house.engine.playlist.items.append(SimpleNamespace(app=name, settings={}, enabled=True))
+                self.assertEqual(house.check()[1], 0)
+
     def test_versions(self):
         for answer, said in ((release("v99.0.0"), "(v99.0.0 is out: "), ({providers.RELEASE: 403}, f"v{VERSION}, ")):
             for playlist in ("status",), ():
