@@ -249,6 +249,7 @@ class Install(unittest.TestCase):
         """The same in a terminal: [(question, answer or None)]. Returns all that showed up in it."""
         child, terminal = pty.fork()
         if not child:
+            signal.signal(signal.SIGINT, signal.SIG_DFL)  # it is off when the tests run in the background
             os.execvpe("sh", ["sh", str(box.root / "copy" / "install.sh"), *args], box.env)
         said = before = ""
         for question, answer in answers:
