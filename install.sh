@@ -13,7 +13,7 @@
 # It never reads or copies the file where DeskDot keeps your keys.
 set -eu
 
-VERSION=v1.5.1 # each version installs itself
+VERSION=v1.6.0 # each version installs itself
 FILES=https://github.com/izkprt/idotmatrix-homelab/releases/download/$VERSION
 SERVICE=${HOMELAB_SERVICE:-deskdot}
 

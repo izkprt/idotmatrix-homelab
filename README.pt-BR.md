@@ -14,7 +14,7 @@ O estado do seu servidor caseiro numa tela Bluetooth iDotMatrix 32x32. É um plu
 | Homelab Status | serviços no ar / total, do Uptime Kuma, com um ponto por serviço; há quanto tempo um está fora | Uptime Kuma |
 | Homelab Internet | ping de um monitor do Kuma e o histórico recente; se quiser, o último download e upload | Uptime Kuma, Speedtest Tracker |
 | Homelab Host | CPU, RAM, disco e temperatura de um servidor | seu servidor |
-| Homelab Two Hosts | os mesmos números de dois servidores lado a lado | seus servidores |
+| Homelab Two Hosts | os mesmos números de todos os seus servidores, dois lado a lado | seus servidores |
 | Homelab Disks | saúde de cada disco em %, por servidor; toma a tela quando um está falhando | seus servidores |
 | Homelab Backups | há quanto tempo cada servidor fez o último backup; vermelho quando atrasa | seus servidores |
 | Homelab Weather | o clima do DeskDot com a condição no seu idioma | Open-Meteo |
@@ -31,7 +31,8 @@ precisa estar rodando). **Hold the panel for** muda esse tempo na Status, Disks,
 resolver. Alertas ao mesmo tempo se revezam, e um novo, ou um disco que piorou, assume o painel de novo.
 
 Se os dados param de chegar, as telas avisam em vez de mostrar números velhos: em até três minutos, ou meia hora na New
-Media. Para saber o motivo, abra a tela no painel do DeskDot: ele aparece abaixo da prévia, em inglês.
+Media. Para saber o motivo, use o [`check`](#se-algo-estiver-errado), ou abra a tela no painel do DeskDot: ele aparece
+abaixo da prévia, em inglês.
 
 Downloads, Watching, New Media e Anomaly são puladas na playlist quando não há nada para mostrar.
 Só Downloads, Watching, New Media e o teste de velocidade precisam de chave de API, e AdGuard de senha.
@@ -87,6 +88,9 @@ Para não consultar o GitHub, desligue **Tell when these screens have a new vers
 **Para ler antes de rodar**: `curl -fsSLO https://github.com/izkprt/idotmatrix-homelab/releases/latest/download/install.sh`, depois
 `less install.sh` e `sudo sh install.sh`.
 
+**Para voltar** às telas de antes da última atualização, termine a linha com `| sudo sh -s undo`. Mais uma vez, e as novas
+voltam.
+
 O painel do DeskDot pode não abrir em outro computador: veja [Segurança](#segurança).
 
 Um monitor novo aparece sozinho quando você o coloca nessa página de status do Uptime Kuma. Cabem 48 pontinhos; acima
@@ -105,6 +109,18 @@ disso, a contagem e os alertas continuam funcionando.
 Para atualizar, descompacte a versão nova por cima da antiga e reinicie o DeskDot. Suas configurações ficam.
 
 </details>
+
+### Se algo estiver errado
+
+Na máquina do DeskDot, ou num servidor que envia os números, rode:
+
+```bash
+curl -fsSL https://github.com/izkprt/idotmatrix-homelab/releases/latest/download/install.sh | sudo sh -s check
+```
+
+Ele testa o DeskDot, o Uptime Kuma, cada servidor e cada serviço que você configurou, e marca com `!` o que está errado. Não
+muda nada e não mostra endereço, chave nem senha, então dá para colar o que ele disser num
+[relato de bug](https://github.com/izkprt/idotmatrix-homelab/issues/new/choose).
 
 ### Certificados (opcional)
 
@@ -146,9 +162,11 @@ Ele pergunta o endereço da máquina do DeskDot, um nome curto e onde ficam os b
 na máquina do DeskDot, que autoriza esse servidor. Nenhuma senha é pedida. Daí em diante ele envia os números a cada 30
 segundos por SSH.
 
-Os dois primeiros servidores aparecem sozinhos nas telas que ainda têm o arquivo de exemplo. Para outro, ponha o arquivo
-dele no painel: `/var/lib/homelab-screens/numbers/NOME.json`. Dá para colocar a **Homelab Host** na playlist uma vez por
-servidor, cada uma com o seu arquivo e o seu nome (**Server name**).
+Coloque quantos servidores quiser: eles aparecem sozinhos. Quando não cabem juntos, as telas mostram uma página a cada 5
+segundos, com discos falhando e backups atrasados primeiro, e na próxima vez continuam de onde pararam.
+
+A **Homelab Host** mostra só o primeiro. Para os outros, coloque ela na playlist uma vez por servidor, cada uma com o seu
+arquivo, `/var/lib/homelab-screens/numbers/NOME.json`, e o seu nome (**Server name**).
 
 Para mudar o disco ou os backups, edite `/etc/homelab-screens/server.conf`. Para atualizar, rode a mesma linha de novo.
 Para parar, rode com `remove` no lugar de `server`, e `remove NOME` na máquina do DeskDot. Só ficam o que ele lembra de
@@ -181,7 +199,8 @@ pastas `scripts` e `systemd`:
    `/etc/systemd/system/` e rode `systemctl enable --now homelab-metrics.timer`.
 6. No painel, aponte o arquivo da **Homelab Host** para `/var/lib/homelab/host.json`.
 
-Para mais servidores, use uma chave e um JSON para cada um.
+Para mais servidores, use uma chave e um JSON para cada um. As outras telas têm dois campos para eles, e o **More servers**
+para o resto: um por linha, como em `NAS=/var/lib/homelab/nas.json`.
 
 </details>
 
@@ -205,7 +224,18 @@ USB são ignorados. É uma estimativa: tenha backup.
 
 O Uptime Kuma pode avisar seu celular quando um disco fica vermelho, ou para de responder, mesmo com a tela desligada.
 
-1. No Uptime Kuma, crie um monitor **Push** com intervalo de 7200 segundos e a notificação que você usa.
+No Uptime Kuma, crie um monitor **Push** com intervalo de 7200 segundos e a notificação que você usa. Depois rode no
+servidor a linha de [Seus servidores](#seus-servidores-opcional), de novo se já rodou: se ele tiver discos próprios, ela
+pergunta o endereço desse monitor. O que você digita não aparece, e o endereço fica num arquivo que só o root lê. Os discos
+são conferidos de hora em hora.
+
+Para ver o aviso no celular, rode `/usr/local/lib/homelab-screens/disk-alert.sh test`, e sem o `test` para limpar. Para
+parar, apague `/etc/homelab-screens/disk-alert` e rode `systemctl disable --now homelab-screens-alert.timer`.
+
+<details>
+<summary>Sem o instalador</summary>
+
+1. No Uptime Kuma, crie esse monitor **Push**.
 2. No servidor, copie `disk-alert.sh` e `disk-health.sh`, da pasta `scripts`, para `/usr/local/bin/` e torne os dois
    executáveis. Eles precisam do `curl` e do `smartmontools`.
 3. Salve o endereço push desse monitor num arquivo que só o root lê:
@@ -213,7 +243,9 @@ O Uptime Kuma pode avisar seu celular quando um disco fica vermelho, ou para de 
 4. Rode `disk-alert.sh`, que mostra `up` e a saúde de cada disco, e `disk-alert.sh test`, que manda uma falha de mentira
    para o celular. Rode mais uma vez para limpar.
 5. Copie os dois arquivos `systemd/homelab-disk-alert` para `/etc/systemd/system/` e rode
-   `systemctl enable --now homelab-disk-alert.timer`. Ele confere de hora em hora.
+   `systemctl enable --now homelab-disk-alert.timer`.
+
+</details>
 
 ### Backups (opcional)
 
@@ -228,7 +260,7 @@ isso lá.
 
 ### Anomaly (opcional)
 
-Usa os mesmos dois JSON da **Homelab Two Hosts** e um monitor do Uptime Kuma. Entra na playlist quando:
+Usa os mesmos servidores da **Homelab Two Hosts** e um monitor do Uptime Kuma. Entra na playlist quando:
 
 - CPU, RAM ou temperatura fica acima do limite por 3 minutos, ou o disco passa do limite
 - CPU, RAM ou temperatura fica bem acima da própria última hora por 3 minutos, mesmo abaixo do limite

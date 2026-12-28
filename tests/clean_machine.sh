@@ -1,5 +1,6 @@
 #!/bin/sh
-# The installer on a real Linux, with systemd and SSH: installs, updates, breaks on purpose, sends numbers and removes.
+# The installer on a real Linux, with systemd and SSH: installs, updates, goes back, breaks on purpose, sends numbers,
+# checks and removes.
 # It changes the machine: run it as root, on one that you can throw away. DeskDot must be there, as a service.
 set -eu
 
@@ -42,7 +43,21 @@ SAID=$(echo '{}' | ssh -T -i /etc/homelab-screens/key -o BatchMode=yes \
 [ -z "$SAID" ] || fail "the key of a server runs commands"
 ok "the key of a server only writes its file"
 
+CHECKED=$(installer check) || fail "check found a problem: $CHECKED"
+case $CHECKED in *"Servidor ONE: ok"*"Os números chegam"*) ;; *) fail "check did not see the server: $CHECKED" ;; esac
+systemctl stop homelab-screens.timer
+if CHECKED=$(installer check 2>&1); then fail "check did not notice that nothing is sent: $CHECKED"; fi
+systemctl start homelab-screens.timer
+ok "checks"
+
 cp "$COPY/plugins/homelab.py" "$COPY/good"
+echo "# newer" >> "$COPY/plugins/homelab.py"
+installer
+installer undo
+cmp "$COPY/good" "$PLUGINS/homelab.py" || fail "undo did not bring back the previous version"
+[ "$(language)" = '"homelab_status":{"lang":"pt"' ] || fail "undo lost the settings"
+ok "goes back to the previous version"
+
 { printf 'import sys\n\nif "serve" in sys.argv:\n    raise RuntimeError("broken on purpose")\n' && cat "$COPY/good"; } \
   > "$COPY/plugins/homelab.py"
 if installer; then fail "it accepted a version that does not work"; fi

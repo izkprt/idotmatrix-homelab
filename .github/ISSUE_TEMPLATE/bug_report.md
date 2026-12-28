@@ -11,11 +11,15 @@ labels: bug
 
 **Which screen? / Qual tela?** (e.g. Homelab Status)
 
-**Versions / Versões**
-- These screens / Estas telas (e.g. v1.5.0):
-- DeskDot:
-- Uptime Kuma / qBittorrent / Jellyfin / AdGuard Home / Speedtest Tracker:
-- Panel or simulator / Painel ou simulador:
+**What the check says / O que a checagem diz**
+<!-- On the DeskDot machine, or on the server / Na máquina do DeskDot, ou no servidor:
+     curl -fsSL https://github.com/izkprt/idotmatrix-homelab/releases/latest/download/install.sh | sudo sh -s check
+     It shows no address, key or password / Não mostra endereço, chave nem senha -->
+
+```text
+```
+
+**Version of the service with the problem / Versão do serviço com problema** (e.g. Uptime Kuma 2.0)
 
 **DeskDot log**
 

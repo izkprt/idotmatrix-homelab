@@ -11,7 +11,7 @@ wrong, for `install.sh check`.
 
 from deskdot import providers as deskdot_providers
 
-__version__ = "1.5.1"  # the same as in install.sh; providers.py looks for a newer one
+__version__ = "1.6.0"  # the same as in install.sh; providers.py looks for a newer one
 
 from . import apps, clock, servers, services  # noqa: F401  # registers the screens
 from .providers import ALL

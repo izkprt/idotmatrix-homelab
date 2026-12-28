@@ -12,7 +12,7 @@ Issues and pull requests are welcome, in English or Portuguese.
   python -m unittest discover tests
   ```
 
-  The installer's own tests take about 4 minutes and need Linux. This runs all the others, in seconds:
+  The installer's own tests take about 6 minutes and need Linux. This runs all the others, in seconds:
   `python -m unittest discover tests -p "test_[!i]*.py"`
 - `tests/screens.png` has every screen in every state. If you change a screen or add one, add its scenes to
   `tests/scenes.py`, run `python tests/scenes.py`, look at the new picture and commit it. It also redraws the pictures
@@ -25,8 +25,9 @@ Issues and pull requests are welcome, in English or Portuguese.
   comes from outside with care in `providers.py`, because DeskDot does not forgive an error in `relevant` or `wants_focus`.
 - `tests/test_docs.py` checks that both READMEs say the same, and that what they name exists.
 - Texts are in the `TEXT`, `DAYS` and `CONDITIONS_PT` tables of `texts.py`. A new language needs an entry in `TEXT` and `DAYS`
-  and an option in `LANGUAGES` in `base.py`. The font has no accents.
-- When reporting a bug, include the DeskDot version and its log. Remove addresses, keys and names first.
+  and an option in `LANGUAGES` in `base.py`. The font has no accents. What `install.sh check` says about the screens is in
+  `check.py`; if a screen gets a new reason in `problems`, add its translation to `REASONS_PT`.
+- When reporting a bug, include what `install.sh check` says. In a log, remove addresses, keys and names first.
 
 ## Your own screen
 

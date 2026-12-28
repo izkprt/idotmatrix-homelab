@@ -63,7 +63,12 @@ class Guides(unittest.TestCase):
     def test_settings_named_in_the_guide_exist(self):
         titles = {f.title for name in REGISTRY if name.startswith("homelab_")
                   for f in REGISTRY[name].Settings.model_fields.values()}  # fmt: skip
-        for title in ("Server name", "Hold the panel for", "Tell when these screens have a new version"):
+        for title in (
+            "Server name",
+            "Hold the panel for",
+            "Tell when these screens have a new version",
+            "More servers",
+        ):
             for guide in GUIDES[:2]:
                 self.assertIn(f"**{title}**", text(guide))
             self.assertTrue([t for t in titles if t and t.startswith(title)], title)
@@ -88,7 +93,7 @@ class Installer(unittest.TestCase):
         self.assertEqual(known, {"server", "check", "undo", "allow", "remove"})
         for guide in GUIDES[:2]:
             used = set(re.findall(r"install\.sh \| sudo sh -s (\w+)|\| sudo sh -s (\w+)", text(guide)))
-            self.assertEqual({a or b for a, b in used}, {"server", "remove"}, guide)
+            self.assertEqual({a or b for a, b in used}, {"server", "check", "undo", "remove"}, guide)
 
     def test_the_screens_and_the_installer_are_the_same_version(self):
         self.assertIn(f"\nVERSION=v{VERSION} ", text("install.sh"))
