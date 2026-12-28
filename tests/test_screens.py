@@ -11,6 +11,7 @@ from PIL import Image
 
 import plugin
 from deskdot.engine.app import REGISTRY
+from deskdot.gfx import Frame
 from homelab_screens.base import language
 from scenes import (
     ADS,
@@ -28,9 +29,11 @@ from scenes import (
     LANGUAGES,
     LATE,
     MAINTENANCE,
+    MORE,
     MOVIE,
     NET,
     NEWS,
+    NOW,
     ONE,
     PENDING,
     QBIT,
@@ -259,6 +262,96 @@ class Playlist(unittest.TestCase):
         )
         for app in ("homelab_status", "homelab_disks", "homelab_backups"):
             self.assertFalse(Screen(app, takeover=False).ask("watches_focus"))
+
+
+def words(screen, t=0.0):
+    """Every text this screen writes."""
+    with patch.object(Frame, "text", autospec=True, side_effect=Frame.text) as text:
+        screen.draw(t)
+    return [call.args[3] for call in text.call_args_list]
+
+
+class ManyServers(unittest.TestCase):
+    SCREENS = ("homelab_hosts", "homelab_disks", "homelab_backups")
+
+    def servers(self, n):
+        """n servers, the first two in their own fields. Their names only differ at the end."""
+        names = [f"S{i:02}" for i in range(n)]
+        files = {f"/{x}": [load(disks=[disk()], backup=NOW - DAY)] for x in names}
+        first = dict(zip(("path", "path2"), files, strict=False)) | dict(zip(("title", "title2"), names, strict=False))
+        return names, dict(files=files, more="\n".join(f"{x}=/{x}" for x in names[2:]), **first)
+
+    def test_every_one_is_shown(self):
+        for app, n in itertools.product(self.SCREENS, (1, 2, 3, 7, 50)):
+            names, setup = self.servers(n)
+            s = Screen(app, **setup)
+            seen = [w for t in range(0, 5 * n, 5) for w in words(s, t) if w in names]
+            self.assertEqual(set(seen), set(names), (app, n))
+            self.assertEqual(len(words(s, 2)), len(words(s, 0)), "a page lasts 5 seconds")
+
+    def test_a_short_turn_hides_nobody(self):
+        """The playlist gives 12 seconds, enough for two pages: the next time it goes on from there."""
+        for app in self.SCREENS:
+            names, setup = self.servers(7)
+            s, seconds = Screen(app, **setup), dict.fromkeys(names, 0.0)
+            for _ in range(4):
+                for t, _ in enumerate(s.turn(12)):
+                    for w in words(s, t / 2):
+                        if w in names:
+                            seconds[w] += 0.5
+            self.assertGreaterEqual(min(seconds.values()), 5, (app, seconds))
+
+    def test_the_shortest_turn_hides_nobody(self):
+        """DeskDot accepts 3 seconds, less than a page."""
+        for app in self.SCREENS:
+            names, setup = self.servers(7)
+            s, seen = Screen(app, **setup), set()
+            for _ in range(4):
+                for t, _ in enumerate(s.turn(3)):
+                    seen.update(words(s, t / 2))
+            self.assertLessEqual(set(names), seen, app)
+
+    def test_the_list(self):
+        found = Screen("homelab_disks", more=" Média = /a b.json \n\n/var/x/nas.json\n=\nNO PATH=\n x=y=/c").ask(
+            "hosts"
+        )
+        self.assertEqual(
+            found, [("A", "data/a.json"), ("MEDIA", "/a b.json"), ("NAS", "/var/x/nas.json"), ("X=Y", "/c")]
+        )
+        self.assertEqual(Screen("homelab_backups", path="", more="").ask("hosts"), [])
+
+    def test_names_that_do_not_fit(self):
+        for app, cut in (("hosts", ["A", "B", "PV1", "PV2", "CLO"]), ("backups", ["A", "PVE1", "PVE2", "CLOUD"])):
+            found = Screen(f"homelab_{app}", more="PVE1=c\nPVE2=d\nCloud9=e").ask("hosts")
+            self.assertEqual([name for name, _ in found], cut)
+
+    def test_what_is_wrong_comes_first(self):
+        for app, bad in (("homelab_disks", {"disks": [disk(ok=False)]}), ("homelab_backups", {"backup": None})):
+            names, setup = self.servers(7)
+            setup["files"]["/S06"] = [load(**bad)]
+            s = Screen(app, takeover=True, **setup)
+            self.assertTrue(s.ask("wants_focus"))
+            for _ in range(3):  # each time it is shown
+                self.assertIn("S06", words(s), app)
+                self.assertFalse([w for w in words(s, 5) if w == "S06"])
+                list(s.turn(12))
+
+    def test_anomalies_of_all_of_them(self):
+        files = {p: lately(temp=91) for p in "abcde"}
+        s = Screen("homelab_anomaly", files=files, more=MORE, **TWO)
+        self.assertEqual({a["host"] for a in s.ask("found")}, {"NAS", "PI", "PV1", "PV2", "CLO"})
+        self.assertEqual(len({"".join(words(s, t)) for t in range(0, 30, 6)}), 5)
+
+    def test_what_is_kept_of_each_server_is_small(self):
+        s = Screen("homelab_anomaly", files={"a": lately(minutes=300)}, **ONE)
+        kept = s.providers["homelab_hostfile"].history["a"]
+        self.assertLess(len(kept), 140)
+        self.assertGreater(kept[-1]["_at"] - kept[0]["_at"], 3780, "an hour, and the last three minutes")
+
+    def test_the_studio_does_not_list_fifty(self):
+        _, setup = self.servers(50)
+        found = Screen("homelab_hosts", **{**setup, "files": {}}).ask("status")["problem"]
+        self.assertTrue(found.startswith("S00: no file; ") and found.endswith("and 45 more"), found)
 
 
 class Status(unittest.TestCase):

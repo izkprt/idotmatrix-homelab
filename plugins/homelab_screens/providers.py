@@ -18,7 +18,7 @@ import httpx
 from deskdot.providers.base import Provider
 
 from . import __version__
-from .rules import DAY, DOWN, HOUR, PENDING, STALE_AFTER, is_number, real_disks
+from .rules import BASELINE, DAY, DOWN, HOUR, PENDING, STALE_AFTER, SUSTAIN, is_number, real_disks
 from .texts import plain
 
 RELEASE = "https://api.github.com/repos/izkprt/idotmatrix-homelab/releases/latest"
@@ -197,9 +197,11 @@ class HostProvider(SharedProvider):
                 self.errors[path] = d
             else:
                 out[path] = d
-                past = self.history.setdefault(path, deque(maxlen=1000))
+                past = self.history.setdefault(path, deque())
                 if not past or past[-1]["_at"] != d["_at"]:
-                    past.append(d)
+                    past.append({k: d.get(k) for k in ("_at", "cpu", "ram", "disk", "temp")})
+                while past[0]["_at"] < d["_at"] - BASELINE - 2 * SUSTAIN or len(past) > 1000:
+                    past.popleft()
         return out
 
 

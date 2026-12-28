@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from pathlib import Path
 from typing import Any, ClassVar
 from weakref import WeakKeyDictionary
 
@@ -13,13 +14,13 @@ from deskdot.gfx import Frame
 
 from .draw import AMBER, BLUE, GREEN, GREY, RED, RGB, heading, in_words
 from .rules import DOWN, MAINTENANCE, PENDING, STALE_AFTER, TURN, UP, is_number, limits
-from .texts import TEXT, plain
+from .texts import TEXT, plain, short_names
 
 LANGUAGES = {"en": "English", "pt": "Portugues"}
 MAIN_LANGUAGE = Choice("en", LANGUAGES, title="Language of all Homelab screens")
 LANGUAGE = Choice("auto", {"auto": "Same as Homelab Status", **LANGUAGES}, title="Language")
 HOLD = Field(10, ge=0, le=1440, title="Hold the panel for (minutes)", description="0 = until it is solved")
-
+MORE = Field("", max_length=8000, title="More servers", description="One on each line: NAME=/path/to/file.json")
 
 NOT_YET = "no data yet"
 
@@ -45,6 +46,7 @@ class HostsSettings(LimitSettings):
     path: str = Field("data/a.json", max_length=80, title="First server: JSON file")
     title2: str = Field("B", max_length=3, title="Second server: short name")
     path2: str = Field("data/b.json", max_length=80, title="Second server: JSON file")
+    more: str = MORE
 
 
 def secret(title: str, description: str) -> Any:
@@ -206,11 +208,30 @@ class KumaApp(HomelabApp):
 class HostApp(HomelabApp):
     uses: ClassVar[tuple[str, ...]] = ("homelab_hostfile",)
     fps = 1.0
+    room = 8  # letters of a name that fit
+    seconds = 5  # per page, when there is more than one
+    _first, _urgent, _seen = 0, 0, 0.0
 
     def hosts(self) -> list[tuple[str, str]]:
-        """[(name, JSON file)] of the one or two servers in the settings."""
+        """[(name, JSON file)] of the servers in the settings."""
         s = self.settings.model_dump()
-        return [(plain(s["title" + n]), s["path" + n]) for n in ("", "2") if "path" + n in s]
+        found = [(s["title" + n], s["path" + n]) for n in ("", "2") if "path" + n in s]
+        for line in s.get("more", "").splitlines():
+            name, _, path = (part.strip() for part in line.rpartition("="))
+            if path:
+                found.append((name or Path(path).stem, path))
+        names = short_names([plain(name) for name, _ in found], self.room)
+        return list(zip(names, (path for _, path in found), strict=True))
+
+    def page(self, t: float, pages: list[Any], urgent: int = 0) -> Any:
+        """The page to show now. The first `urgent` ones start every turn; the others go on from the last turn."""
+        self._seen, self._urgent = t, urgent
+        i, others = int(t // self.seconds) % len(pages), len(pages) - urgent
+        return pages[i if i < urgent else urgent + (self._first + i - urgent) % others]
+
+    def on_stop(self) -> None:
+        self._first += max(0 if self._urgent else 1, round(self._seen / self.seconds) - self._urgent)
+        self._seen = 0.0
 
     def on_start(self) -> None:
         super().on_start()
@@ -243,7 +264,7 @@ class HostApp(HomelabApp):
                 why = (p.errors.get(path) if p is not None else None) or NOT_YET
             if why:
                 out.append(f"{title}: {why}" if title else why)
-        return out
+        return out if len(out) <= 5 else [*out[:5], f"and {len(out) - 5} more"]
 
     def missing(self, d: dict[str, Any]) -> str:
         """What this screen needs and the server does not send."""

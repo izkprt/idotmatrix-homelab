@@ -11,7 +11,7 @@ from deskdot.engine import register
 from deskdot.gfx import Frame
 from deskdot.gfx.font import measure
 
-from .base import HOLD, AlertApp, HomelabSettings, HostApp, HostsSettings, KumaApp, LimitSettings
+from .base import HOLD, MORE, AlertApp, HomelabSettings, HostApp, HostsSettings, KumaApp, LimitSettings
 from .draw import AMBER, BLUE, GREEN, GREY, RED, TRACK, WHITE, heading, large, short_age
 from .rules import DAY, UP, Disk, disk_color, disk_health, host_anomalies, is_number, ping_anomaly
 
@@ -26,6 +26,7 @@ class DisksSettings(HomelabSettings):
     path: str = Field("data/a.json", max_length=80, title="First server: JSON file")
     title2: str = Field("B", max_length=8, title="Second server: name")
     path2: str = Field("", max_length=80, title="Second server: JSON file", description="Empty = only one server")
+    more: str = MORE
     takeover: bool = Field(True, title="Take over the panel when a disk is failing")
     hold: int = HOLD
 
@@ -57,24 +58,46 @@ class HomelabHost(HostApp):
                 f.bar(0, y + 6, 32, 1, d[key] / 100, color, track=TRACK)
 
 
+def pairs(found: list[Any]) -> list[list[Any]]:
+    """Two on each page. One empty page when there is nothing."""
+    return [found[i : i + 2] for i in range(0, len(found), 2)] or [[]]
+
+
 @register
 class HomelabHosts(HostApp):
     id = "homelab_hosts"
     name = "Homelab Two Hosts"
-    description = "CPU, RAM, disk and temperature of two servers side by side."
+    description = "CPU, RAM, disk and temperature of your servers, two side by side."
     icon = "server-cog"
     category = "data"
     Settings = HostsSettings
+    room = 3
 
     def render(self, f: Frame, t: float) -> None:
         for i, (label, _) in enumerate(self.rows()):
             f.text(0, 8 + i * 6, label[0], GREY)
-        for right, (title, path) in zip((18, 31), self.hosts(), strict=True):
+        for right, (title, path) in zip((18, 31), self.page(t, pairs(self.hosts())), strict=False):
             d = self.data(path)
             f.text_right(right, 0, title, BLUE if d else AMBER)
             for i, (_, key) in enumerate(self.rows()):
                 text, color = self.number(d or {}, key)
                 f.text_right(right, 8 + i * 6, text, color if d else AMBER)
+
+
+Block = tuple[str, list[tuple[str, Disk]]]  # a server and its disks, each with its label
+
+
+def pack(blocks: list[Block]) -> list[list[Block]]:
+    """The blocks on pages, in this order. A page has room for five lines, and a name is one of them."""
+    pages, room = [[]], 5
+    for block in blocks:
+        lines = 1 + max(1, len(block[1]))
+        if lines > room:
+            pages.append([])
+            room = 5
+        pages[-1].append(block)
+        room -= lines
+    return pages
 
 
 @register
@@ -85,7 +108,6 @@ class HomelabDisks(AlertApp, HostApp):
     icon = "hard-drive"
     category = "data"
     Settings = DisksSettings
-    seconds = 5  # per page, when they do not fit together
 
     def hosts(self) -> list[tuple[str, str]]:
         return [(title, path) for title, path in super().hosts() if path]
@@ -110,16 +132,21 @@ class HomelabDisks(AlertApp, HostApp):
             if disk_color(d) == RED
         }
 
-    def pages(self) -> list[list[tuple[str, list[tuple[str, Disk]]]]]:
-        """[[(server, disks)]]: everything on one page when it fits, else four disks per page."""
+    @staticmethod
+    def failing(block: Block) -> bool:
+        return any(disk_color(d) == RED for _, d in block[1])
+
+    def pages(self) -> list[list[Block]]:
+        """[[(server, disks)]]: as many on each page as fit, and the failing ones first when there is more than one."""
         blocks = [(title, self.disks(path)) for title, path in self.hosts()]
-        if sum(1 + max(1, len(disks)) for _, disks in blocks) <= 5:
-            return [blocks]
-        return [[(t, disks[i : i + 4])] for t, disks in blocks for i in range(0, max(1, len(disks)), 4)]
+        parts = [(title, disks[i : i + 4]) for title, disks in blocks for i in range(0, max(1, len(disks)), 4)]
+        if len(pack(parts)) > 1:
+            parts.sort(key=self.failing, reverse=True)
+        return pack(parts)
 
     def render(self, f: Frame, t: float) -> None:
         pages, y = self.pages(), 0
-        for title, disks in pages[int(t // self.seconds) % len(pages)]:
+        for title, disks in self.page(t, pages, sum(any(map(self.failing, page)) for page in pages)):
             heading(f, y, title, BLUE)
             if not disks:
                 self.message(f, "nodata", y=y + 7)
@@ -147,6 +174,7 @@ class BackupsSettings(HomelabSettings):
     path: str = Field("data/a.json", max_length=80, title="First server: JSON file")
     title2: str = Field("B", max_length=5, title="Second server: short name")
     path2: str = Field("", max_length=80, title="Second server: JSON file", description="Empty = only one server")
+    more: str = MORE
     days: int = Field(8, ge=1, le=366, title="Late after (days)", description="8 suits a weekly backup, 2 a daily one")
     takeover: bool = Field(False, title="Take over the panel when a backup is late")
     hold: int = HOLD
@@ -160,6 +188,7 @@ class HomelabBackups(AlertApp, HostApp):
     icon = "archive"
     category = "data"
     Settings = BackupsSettings
+    room = 5
 
     def hosts(self) -> list[tuple[str, str]]:
         return [(title, path) for title, path in super().hosts() if path]
@@ -183,8 +212,12 @@ class HomelabBackups(AlertApp, HostApp):
 
     def render(self, f: Frame, t: float) -> None:
         heading(f, 1, self.tr["backups"], BLUE)
-        for i, (title, path) in enumerate(self.hosts()):
-            y, age = 10 + i * 12, self.age(path)
+        found = [(title, self.age(path)) for title, path in self.hosts()]
+        urgent = sum(age is not None and self.late(age) for _, age in found)
+        if len(found) > 2:  # the late ones first
+            found.sort(key=lambda x: x[1] is None or not self.late(x[1]))
+        for i, (title, age) in enumerate(self.page(t, pairs(found), (urgent + 1) // 2)):
+            y = 10 + i * 12
             f.text(0, y, title, GREY)
             if age is None:
                 f.text_right(31, y, "--", AMBER)
@@ -212,6 +245,7 @@ class HomelabAnomaly(AlertApp, KumaApp, HostApp):
     fps = 2.0
     needs_kuma = False
     Settings = AnomalySettings
+    room = 3
     seconds = 6  # per item
     _cache: tuple[float, list[dict[str, Any]]] | None = None
 
@@ -248,7 +282,7 @@ class HomelabAnomaly(AlertApp, KumaApp, HostApp):
             self.message(f, "ok", GREEN)
             return
         shown = [a for a in found if a["red"]] or found  # while it holds the panel, only what is critical
-        a = shown[int(t // self.seconds) % len(shown)]
+        a = self.page(t, shown)
         color, v = RED if a["red"] else AMBER, a["value"]
         self.message(f, "warn", color, y=1)
         if a["key"] == "ping":

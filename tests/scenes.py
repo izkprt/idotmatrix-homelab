@@ -208,6 +208,14 @@ class Screen:
     def _clock(self):
         return patch.multiple(time, time=lambda: self.at, localtime=lambda *_: TODAY)
 
+    def turn(self, seconds):
+        """The playlist shows it for this long, and then hides it."""
+        with self._clock():
+            self.app.on_start()
+            for t in range(seconds * 2):
+                yield self.draw(t / 2)
+            self.app.on_stop()
+
     def draw(self, t=0.0):
         f = Frame()
         with self._clock():
@@ -244,6 +252,10 @@ BROKEN_DISKS = {"a": [load(disks=[disk(ok=False), disk("SSD", ok=None), {"type":
 TWIN_DISKS = {"a": [load(disks=[disk(), disk(ok=False), disk("SSD", life=100), disk("SSD", ok=False)])]}
 BACKUPS = {"a": [load(backup=NOW - 3 * DAY)], "b": [load(backup=NOW - 5 * 3600)]}
 LATE = {"a": [load(backup=NOW - 12 * DAY)], "b": [load(backup=None)]}
+FIVE = {**BUSY, "c": [load(cpu=12, temp=None)], "d": [load(cpu=95)], "e": [load(cpu=7)]}
+MORE = "PVE1=c\nPVE2=d\nCloud = e"
+FIVE_DISKS = {p: [load(disks=[disk(ok=p != "d")])] for p in "abcde"}
+FIVE_BACKUPS = {p: [load(backup=NOW - (30 if p == "e" else 1) * DAY)] for p in "abcde"}
 WORSE_DISKS = {"a": [load(disks=[disk(bad=7, new=1), disk("SSD", life=9)])]}
 TORRENTS = qbittorrent(("Ubuntu.26.04_desktop", 0.42, 23_600_000, "downloading"), ("Debian", 0.99, 400_000, "forcedDL"))
 NEWS = library(*(("Série de TV", f"Episode {i}", 0.2) for i in range(12)), (None, "Filme", 3), (None, "Old", 9))
@@ -289,10 +301,13 @@ SCENES = {
     "hosts": (0, "homelab_hosts", dict(files=BUSY, **TWO)),
     "hosts, one silent": (0, "homelab_hosts", dict(files={"a": [load(temp=None)]}, **TWO)),
     "hosts, no file": (0, "homelab_hosts", TWO),
+    "hosts, page 2 of 3": (5, "homelab_hosts", dict(files=FIVE, more=MORE, **TWO)),
+    "hosts, page 3 of 3": (10, "homelab_hosts", dict(files=FIVE, more=MORE, **TWO)),
     "disks": (0, "homelab_disks", dict(files=DISKS, **TWO)),
     "disks, page 1": (0, "homelab_disks", dict(files=MANY_DISKS, **TWO)),
     "disks, page 2": (5, "homelab_disks", dict(files=MANY_DISKS, **TWO)),
-    "disks, page 3": (10, "homelab_disks", dict(files=MANY_DISKS, **TWO)),
+    "disks, the failing one first": (0, "homelab_disks", dict(files=FIVE_DISKS, more=MORE, **TWO)),
+    "disks, then the others": (5, "homelab_disks", dict(files=FIVE_DISKS, more=MORE, **TWO)),
     "disks, failing": (0, "homelab_disks", dict(files=BROKEN_DISKS, title="NAS", **ONE)),
     "disks, two of each": (0, "homelab_disks", dict(files=TWIN_DISKS, title="NAS", **ONE)),
     "disks, new defects": (0, "homelab_disks", dict(files=WORSE_DISKS, title="NAS", **ONE)),
@@ -302,6 +317,8 @@ SCENES = {
     "backups": (0, "homelab_backups", dict(files=BACKUPS, **TWO)),
     "backups, late and none": (0, "homelab_backups", dict(files=LATE, **TWO)),
     "backups, not sent": (0, "homelab_backups", dict(files=BUSY, **ONE)),
+    "backups, the late one first": (0, "homelab_backups", dict(files=FIVE_BACKUPS, more=MORE, **TWO)),
+    "backups, page 3 of 3": (10, "homelab_backups", dict(files=FIVE_BACKUPS, more=MORE, **TWO)),
     "backups, silent": (0, "homelab_backups", dict(files=BACKUPS, silent=121, **TWO)),
     "weather": (0, "homelab_weather", dict(weather=SUNNY)),
     "weather, storm": (0, "homelab_weather", dict(weather={**SUNNY, "condition": "storm", "label": "STORM"})),

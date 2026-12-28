@@ -34,6 +34,12 @@ CONDITIONS_PT = {
 }  # fmt: skip
 
 
+def short_names(names: list[str], room: int) -> list[str]:
+    """Cut to fit. When two would look the same, the last letter stays: PVE1 and PVE2 become PV1 and PV2."""
+    cut = [name[:room] for name in names]
+    return [c if n == c or cut.count(c) == 1 else n[: room - 1] + n[-1] for n, c in zip(names, cut, strict=True)]
+
+
 def plain(text: str) -> str:
     """The panel fonts are ASCII only: drop accents."""
     return unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().upper().strip()
