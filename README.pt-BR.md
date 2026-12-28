@@ -163,6 +163,14 @@ O histórico fica na memória, então "acima da última hora" precisa de 20 minu
 
 O painel do DeskDot não tem login. Deixe em `127.0.0.1` ou numa rede em que você confia.
 
+## Sua própria tela
+
+- **Sem programar**: no painel do DeskDot, abra o **Text Studio** e coloque textos, hora e clima clicando na prévia.
+- **De um script**: mande um texto para a tela **Custom**, na máquina do DeskDot:
+  `curl -H 'Content-Type: application/json' -d '{"text":"OLA"}' http://127.0.0.1:8765/api/custom/ola`
+- **Com os números dos seus servidores**: um arquivo Python pequeno, com um
+  [exemplo pronto](CONTRIBUTING.md#your-own-screen) (em inglês).
+
 ## Contribuir
 
 Não precisa ter o painel: o DeskDot tem um simulador. Veja o [CONTRIBUTING.md](CONTRIBUTING.md) (em inglês) ou

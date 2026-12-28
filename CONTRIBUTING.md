@@ -21,7 +21,54 @@ Issues and pull requests are welcome, in English or Portuguese.
   and an option in `LANGUAGE` in `base.py`. The font has no accents.
 - When reporting a bug, include the DeskDot version and its log. Remove addresses, keys and names first.
 
+## Your own screen
+
+Without code, DeskDot has **Text Studio** (place texts by clicking on the preview) and **Custom** (see the
+[README](README.md#your-own-screen)). To use your servers' numbers or Uptime Kuma, write a small file. This one shows the
+memory of a server in big digits:
+
+```python
+from pydantic import Field
+
+from deskdot.engine import register
+from homelab_screens.base import HostApp, LimitSettings
+from homelab_screens.draw import AMBER, BLUE, heading, large
+
+WORDS = {"en": "MEMORY", "pt": "MEMORIA"}
+
+
+class MemorySettings(LimitSettings):  # brings the language and the limits; HostApp needs `title` and `path`
+    title: str = Field("A", max_length=8, title="Server name")
+    path: str = Field("data/a.json", max_length=80, title="JSON file")
+
+
+@register
+class MyMemory(HostApp):
+    id = "my_memory"
+    name = "My Memory"
+    description = "The memory of one server."
+    icon = "memory-stick"
+    category = "data"
+    Settings = MemorySettings
+
+    def render(self, f, t):  # the panel is 32x32; x goes right, y goes down
+        heading(f, 1, WORDS[self.settings.lang], BLUE)
+        d = self.data(self.settings.path)
+        if d is None:  # no file, or it is too old
+            self.message(f, "nodata", AMBER)
+            return
+        text, color = self.number(d, "ram")
+        large(f, 13, text + "%", color)
+        f.bar(1, 26, 30, 3, (d.get("ram") or 0) / 100, color)
+```
+
+Save it as `homelab_mine.py` next to `homelab.py` in DeskDot's `plugins/` folder and restart DeskDot. Keep a name that
+starts with `homelab_`: DeskDot loads the files in alphabetical order, and this one needs `homelab.py` first. Updates do not
+touch it. For Uptime Kuma, start from `HomelabStatus` in `services.py`.
+
+## Ideas
+
 Ideas that would help: more languages, other download clients or media servers, temperature on more machines
-(`scripts/host-metrics.sh` only knows Intel and AMD sensors; others show `--`).
+(`scripts/host-metrics.sh` knows Intel, AMD and Raspberry Pi sensors; others show `--`).
 
 The `homelab.zip` of a release is made with `git archive --format=zip -o homelab.zip HEAD:plugins`.

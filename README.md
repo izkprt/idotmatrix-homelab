@@ -161,6 +161,14 @@ The history is kept in memory, so "above its last hour" needs 20 minutes of data
 
 The DeskDot studio has no login. Keep it on `127.0.0.1` or a network you trust.
 
+## Your own screen
+
+- **Without code**: in the DeskDot studio, open **Text Studio** and place texts, the time and the weather by clicking on the
+  preview.
+- **From a script**: send a text to the **Custom** screen, on the DeskDot machine:
+  `curl -H 'Content-Type: application/json' -d '{"text":"HELLO"}' http://127.0.0.1:8765/api/custom/hello`
+- **With your servers' numbers**: a small Python file, with a [ready example](CONTRIBUTING.md#your-own-screen).
+
 ## Contributing
 
 You do not need a panel: DeskDot has a simulator. See [CONTRIBUTING.md](CONTRIBUTING.md), or
