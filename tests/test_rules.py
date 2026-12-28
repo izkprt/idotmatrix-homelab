@@ -7,6 +7,9 @@ import tempfile
 import types
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+
+import httpx
 
 from deskdot.gfx.font import measure
 from plugin import draw, providers, rules, texts
@@ -159,6 +162,56 @@ class HostFiles(unittest.TestCase):
             path.write_text(json.dumps(CALM))
             os.utime(path, (NOW, NOW))
             self.assertEqual(read(str(path)), {**CALM, "_at": NOW})
+
+
+class NewAddress(unittest.IsolatedAsyncioTestCase):
+    """In DeskDot's own polling loop, a new address is read at once, not at the next round."""
+
+    PAGE = {"publicGroupList": [{"monitorList": [{"id": 1, "name": "nas"}]}]}
+    SPEED = {"data": {"download": 1, "upload": 1, "created_at": "2027-01-15T12:00:00"}}
+
+    async def asyncSetUp(self):
+        self.gave_up = asyncio.Event()  # until then, `old` does not answer
+
+    async def get(self, url, headers=None):
+        if "old" in url:
+            await self.gave_up.wait()
+            raise httpx.ConnectTimeout("")
+        answer = self.SPEED if "speedtest" in url else self.PAGE
+        return httpx.Response(200, json=answer, request=httpx.Request("GET", url))
+
+    def start(self, provider):
+        p = provider(types.SimpleNamespace(http=types.SimpleNamespace(get=self.get), on_change=lambda _: None))
+        self.addAsyncCleanup(p.stop)
+        return p
+
+    async def test_of_a_screen_that_is_not_on_the_panel(self):
+        kuma, files = self.start(providers.KumaProvider), self.start(providers.HostProvider)
+        with patch.object(providers.HostProvider, "_read", staticmethod(lambda _: dict(CALM, _at=NOW))):
+            for p, first, second in ((kuma, ("http://a", "s"), ("http://b", "s")), (files, ("a",), ("b",))):
+                p.want(*first)
+                p.acquire()
+                await asyncio.sleep(0.05)
+                p.release()
+                p.want(*second)
+                await asyncio.sleep(0.05)
+                p.acquire()
+                await asyncio.sleep(0.05)
+                self.assertEqual(len(p.value), 2, p.name)
+
+    async def test_while_the_old_one_does_not_answer(self):
+        kuma, speed = self.start(providers.KumaProvider), self.start(providers.SpeedProvider)
+        for server in ("http://old", "http://new"):
+            kuma.want(server, "s")
+            speed.configure(server)
+            kuma.acquire()
+            speed.acquire()
+            await asyncio.sleep(0.05)
+        self.gave_up.set()
+        await asyncio.sleep(0.05)
+        self.assertTrue(kuma.monitors("http://new", "s"))
+        self.assertEqual((speed.value or {}).get("down"), 1)
+        self.assertEqual(speed.why, "")
 
 
 class DiskRules(unittest.TestCase):

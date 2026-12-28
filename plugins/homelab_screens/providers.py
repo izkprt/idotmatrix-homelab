@@ -80,8 +80,28 @@ def parse_kuma(page: dict[str, Any], beats: dict[str, Any]) -> list[dict[str, An
     return out
 
 
-class KumaProvider(Provider[dict[tuple[str, str], list[dict[str, Any]]]]):
-    """Polls every status page the visible apps asked for. value[url, slug] = monitors."""
+class SharedProvider(Provider[dict[Any, Any]]):
+    """Reads everything the screens asked for: value[asked]. `errors` says why one could not be read."""
+
+    def __init__(self, hub: Any) -> None:
+        super().__init__(hub)
+        self.wanted: set[Any] = set()
+        self.errors: dict[Any, str] = {}
+
+    def ask(self, what: Any) -> None:
+        if what not in self.wanted:
+            self.wanted.add(what)
+            self.refresh()
+
+    def acquire(self) -> None:
+        super().acquire()
+        # DeskDot drops a refresh that came while no screen was using this, such as a new address for a hidden one
+        if self.wanted - set(self.value or {}) - set(self.errors):
+            self.refresh()
+
+
+class KumaProvider(SharedProvider):
+    """Polls every status page the screens asked for. value[url, slug] = monitors."""
 
     name = "homelab_kuma"
     interval = 20.0
@@ -89,14 +109,11 @@ class KumaProvider(Provider[dict[tuple[str, str], list[dict[str, Any]]]]):
 
     def __init__(self, hub: Any) -> None:
         super().__init__(hub)
-        self.wanted: set[tuple[str, str]] = set()
         self.fresh: dict[tuple[str, str], float] = {}
-        self.errors: dict[tuple[str, str], str] = {}
 
     def want(self, url: str, slug: str) -> None:
-        if url and (url, slug) not in self.wanted:
-            self.wanted.add((url, slug))
-            self.refresh()
+        if url:
+            self.ask((url, slug))
 
     def monitors(self, url: str, slug: str) -> list[dict[str, Any]] | None:
         """None when there is no data, or it is too old to trust."""
@@ -121,20 +138,22 @@ class KumaProvider(Provider[dict[tuple[str, str], list[dict[str, Any]]]]):
 
     async def fetch(self) -> dict[tuple[str, str], list[dict[str, Any]]]:
         value = dict(self.value or {})
-        pages = list(self.wanted)
-        results = await asyncio.gather(*(self._one(*page) for page in pages), return_exceptions=True)
-        for page, res in zip(pages, results, strict=True):
-            if not isinstance(res, BaseException):
-                value[page], self.fresh[page] = res, time.time()
-                self.errors.pop(page, None)
-                continue
-            self.errors[page] = explain(res)
-            if len(pages) == 1:
-                raise res
+        done: set[tuple[str, str]] = set()
+        while pages := list(self.wanted - done):  # again for a page asked for in the meantime
+            results = await asyncio.gather(*(self._one(*page) for page in pages), return_exceptions=True)
+            done.update(pages)
+            for page, res in zip(pages, results, strict=True):
+                if not isinstance(res, BaseException):
+                    value[page], self.fresh[page] = res, time.time()
+                    self.errors.pop(page, None)
+                    continue
+                self.errors[page] = explain(res)
+                if len(self.wanted) == 1:
+                    raise res
         return value
 
 
-class HostProvider(Provider[dict[str, dict[str, Any]]]):
+class HostProvider(SharedProvider):
     """Reads small JSON files. value[path] = {cpu, ram, disk, temp, _at}."""
 
     name = "homelab_hostfile"
@@ -143,14 +162,11 @@ class HostProvider(Provider[dict[str, dict[str, Any]]]):
 
     def __init__(self, hub: Any) -> None:
         super().__init__(hub)
-        self.wanted: set[str] = set()
         self.history: dict[str, deque[dict[str, Any]]] = {}
-        self.errors: dict[str, str] = {}
 
     def want(self, path: str) -> None:
-        if path and path not in self.wanted:
-            self.wanted.add(path)
-            self.refresh()
+        if path:
+            self.ask(path)
 
     @staticmethod
     def _read(path: str) -> dict[str, Any] | str:
@@ -198,20 +214,21 @@ class AddressProvider(Provider[dict[str, Any]]):
         raise NotImplementedError
 
     async def fetch(self) -> dict[str, Any]:
-        try:
-            value = await self.read()
-        except Exception as e:
-            self.why = explain(e)
-            raise
-        self.why = ""
-        return value
+        while True:
+            target = self.target
+            try:
+                value, error = await self.read(), None
+            except Exception as e:
+                value, error = {}, e
+            if target != self.target:  # the settings changed in the meantime: that answer is not for this screen
+                continue
+            self.why = explain(error) if error else ""
+            if error:
+                raise error
+            return value
 
     async def get(self, path: str, headers: dict[str, str]) -> Any:
-        target = self.target
-        r = await self.hub.http.get(target[0] + path, headers=headers)
-        if target != self.target:
-            raise RuntimeError("settings changed")
-        return r
+        return await self.hub.http.get(self.target[0] + path, headers=headers)
 
 
 class KeyedProvider(AddressProvider):
