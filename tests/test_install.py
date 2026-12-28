@@ -37,8 +37,13 @@ case $verb in
       exec sh "$BOX/run"
     fi
     if [ -f "$BOX/pid" ]; then
-      kill "$(cat "$BOX/pid")"
-      while kill -0 "$(cat "$BOX/pid")" 2> /dev/null; do /usr/bin/sleep 0.05; done
+      pid=$(cat "$BOX/pid") tries=0
+      kill "$pid"
+      while kill -0 "$pid" 2> /dev/null; do
+        # rarely, DeskDot misses the signal while it starts: systemd does not wait forever either
+        tries=$((tries + 1)); [ "$tries" != 200 ] || kill -9 "$pid"
+        /usr/bin/sleep 0.05
+      done
       rm "$BOX/pid"
     fi
     [ "$verb" = start ] || exit 0
