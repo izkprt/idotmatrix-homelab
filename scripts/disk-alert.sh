@@ -3,10 +3,10 @@
 # Needs curl, and disk-health.sh in the same folder.
 # usage: disk-alert.sh          red on Homelab Disks, or not answering = down
 #        disk-alert.sh test     sends a made-up failure
-# The push address works like a password, so it stays in a file only root reads: /etc/homelab-disk-alert
-CONF=/etc/homelab-disk-alert
-URL=$(sed 's/?.*//; q' "$CONF" 2>/dev/null)
-[ -n "$URL" ] || { echo "Put the push address of the monitor in $CONF" >&2; exit 1; }
+#        disk-alert.sh now      the same as the first, but it does not try again
+#        disk-alert.sh look     only prints it, and sends nothing
+# The push address works like a password, so it stays in a file only root reads: the one of the installer, or
+# /etc/homelab-disk-alert
 
 # One line: "up" or "down", and what to say. Same rule and same % as the panel (rules.py).
 look() {
@@ -35,15 +35,24 @@ look() {
     END {if (!seen) print "down could not read the disks"; else print (bad != "" ? "down" substr(bad, 2) : "up" substr(good, 2))}'
 }
 
-if [ "$1" = test ]; then
-  SAY="down test, ignore it"; RETRY=
-else
-  SAY=$(look)
-  # look twice before scaring anyone
-  [ "${SAY%% *}" = up ] || { sleep 60; SAY=$(look); }
-  # Kuma can take minutes to come back after a restart
-  RETRY="--retry 24 --retry-delay 15 --retry-max-time 360 --retry-all-errors"
-fi
+[ "$1" != look ] || { look; exit; }
+
+for CONF in /etc/homelab-screens/disk-alert /etc/homelab-disk-alert; do [ ! -s "$CONF" ] || break; done
+URL=$(sed 's/?.*//; q' "$CONF" 2>/dev/null)
+[ -n "$URL" ] || { echo "Put the push address of the monitor in $CONF" >&2; exit 1; }
+
+RETRY=
+case $1 in
+  test) SAY="down test, ignore it" ;;
+  now) SAY=$(look) ;;
+  *)
+    SAY=$(look)
+    # look twice before scaring anyone
+    [ "${SAY%% *}" = up ] || { sleep 60; SAY=$(look); }
+    # Kuma can take minutes to come back after a restart
+    RETRY="--retry 24 --retry-delay 15 --retry-max-time 360 --retry-all-errors"
+    ;;
+esac
 # the address goes through stdin, to stay out of the process list
 # shellcheck disable=SC2086 # one word for each option
 printf 'url = "%s"\n' "$URL" | curl -K - -fsS -G -m 15 $RETRY -o /dev/null \

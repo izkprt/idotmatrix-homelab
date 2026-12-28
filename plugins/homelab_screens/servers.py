@@ -138,7 +138,7 @@ class HomelabDisks(AlertApp, HostApp):
 
     def pages(self) -> list[list[Block]]:
         """[[(server, disks)]]: as many on each page as fit, and the failing ones first when there is more than one."""
-        blocks = [(title, self.disks(path)) for title, path in self.hosts()]
+        blocks = [(title, self.disks(path)) for title, path in self.senders()]
         parts = [(title, disks[i : i + 4]) for title, disks in blocks for i in range(0, max(1, len(disks)), 4)]
         if len(pack(parts)) > 1:
             parts.sort(key=self.failing, reverse=True)
@@ -212,7 +212,7 @@ class HomelabBackups(AlertApp, HostApp):
 
     def render(self, f: Frame, t: float) -> None:
         heading(f, 1, self.tr["backups"], BLUE)
-        found = [(title, self.age(path)) for title, path in self.hosts()]
+        found = [(title, self.age(path)) for title, path in self.senders()]
         urgent = sum(age is not None and self.late(age) for _, age in found)
         if len(found) > 2:  # the late ones first
             found.sort(key=lambda x: x[1] is None or not self.late(x[1]))

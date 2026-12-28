@@ -233,6 +233,19 @@ class DiskAlert(Machine):
         self.assertEqual(self.alert([]), ("down", "could not read the disks"))
         self.assertEqual(self.alert([hd], "test"), ("down", "test, ignore it"))
 
+    def test_now_and_look(self):
+        """What the installer uses. `now` does not wait to be sure, and `look` sends nothing."""
+        old = [{"type": "SSD", **CLEAN, "life": 9}]
+        self.assertEqual(self.alert(old, "now"), ("down", "SSD 9%: worn out"))
+        self.assertNotIn("--retry", (self.root / "curl").read_text())
+        for place in ("curl", "etc/homelab-disk-alert"):
+            (self.root / place).unlink()
+        done = self.start("disk-alert.sh", "look")
+        self.assertEqual((done.returncode, done.stdout, done.stderr), (0, "down SSD 9%: worn out\n", ""))
+        self.assertFalse((self.root / "curl").exists() or (self.root / "slept").exists())
+        self.write("etc/homelab-screens/disk-alert", "http://kuma/api/push/secret\n")  # where the installer puts it
+        self.assertEqual(self.alert(old, "now")[0], "down")
+
     def test_same_rule_as_the_panel(self):
         rnd = random.Random(1)
         few = {k: (0, 0, 0, 1, 7, 40, 600, 70000) for k in ("bad", "new", "spin", "events", "pending", "offline")}

@@ -144,14 +144,24 @@ class Check(unittest.TestCase):
         (house.root / "numbers/broken.json").write_text("{")
         house.apps["homelab_backups"] = {"title": "", "path": mine, "more": f"box={house.sends('box', 2)}"}
         lines, wrong = house.check()
-        self.assertEqual((wrong, lines[1:]), (3, [
+        self.assertEqual((wrong, lines[1:]), (2, [
             "  Server NAS: ok, 3 s ago",
             "  Server BOX: ok, 2 s ago",
             "! Server BROKEN: the file is not JSON",
             "! Server SILENT: it stopped sending 2 h ago",
             "  Server UNUSED: ok, 1 s ago, but no screen shows it",
-            "! Backups - BOX: it does not say when the last backup was, see Backups in the README",
+            "  No problem in: Backups",
         ]))  # fmt: skip
+
+    def test_what_no_server_sends(self):
+        """A virtual machine has no disks of its own, and not every server has backups."""
+        house = House(self, playlist=("disks",))
+        house.apps["homelab_disks"] = house.apps["homelab_backups"] = {"path": house.sends("vm"), "path2": ""}
+        lines, wrong = house.check()
+        self.assertEqual((wrong, lines[2:]), (1, ["! Disks - it sends no disks, see Disk health in the README"]))
+        house.sends("pve", disks=[disk()])
+        house.apps["homelab_disks"]["path2"] = str(house.root / "numbers/pve.json")
+        self.assertEqual(house.check()[1], 0)
 
     def test_the_panel_and_the_playlist(self):
         house = House(self)

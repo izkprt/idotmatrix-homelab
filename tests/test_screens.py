@@ -336,6 +336,18 @@ class ManyServers(unittest.TestCase):
                 self.assertFalse([w for w in words(s, 5) if w == "S06"])
                 list(s.turn(12))
 
+    def test_no_page_for_what_a_server_does_not_have(self):
+        """Such as the disks of a virtual machine. With one or two servers, all of them are there, as always."""
+        for app, has in (("homelab_disks", {"disks": [disk()]}), ("homelab_backups", {"backup": NOW - DAY})):
+            names, setup = self.servers(4)
+            setup["files"] = {f"/{x}": [load(**(has if x in ("S01", "S03") else {}))] for x in names}
+            s = Screen(app, **setup)
+            self.assertEqual({w for t in range(0, 40, 5) for w in words(s, t) if w in names}, {"S01", "S03"}, app)
+            s.app.settings.more = ""
+            self.assertEqual({w for t in range(0, 40, 5) for w in words(s, t) if w in names}, {"S00", "S01"}, app)
+            files = {f"/{x}": [load()] for x in names}
+            self.assertTrue([w for w in words(Screen(app, **{**setup, "files": files})) if w in names], app)
+
     def test_anomalies_of_all_of_them(self):
         files = {p: lately(temp=91) for p in "abcde"}
         s = Screen("homelab_anomaly", files=files, more=MORE, **TWO)

@@ -9,7 +9,7 @@
 #   install.sh remove [NAME]  takes away what this installed here, or only one server on the DeskDot machine
 #
 # Run it as root. It asks what it needs; without a terminal, the answers come from HOMELAB_LANG, HOMELAB_KUMA,
-# HOMELAB_MONITOR, HOMELAB_PANEL, HOMELAB_NAME, HOMELAB_DISK, HOMELAB_BACKUPS and HOMELAB_YES.
+# HOMELAB_MONITOR, HOMELAB_PANEL, HOMELAB_NAME, HOMELAB_DISK, HOMELAB_BACKUPS, HOMELAB_PUSH and HOMELAB_YES.
 # It never reads or copies the file where DeskDot keeps your keys.
 set -eu
 
@@ -37,6 +37,15 @@ ask() {
   IFS= read -r TYPED < /dev/tty || exit 1
   ANSWER=${TYPED:-$4}
 }
+
+# the same, for what works like a password: what is typed does not show up
+ask_secret() {
+  [ -z "$TTY" ] || { HIDDEN=1 && stty -echo < /dev/tty; }
+  ask "$@"
+  [ -z "$TTY" ] || { show_typing && echo > /dev/tty; }
+}
+
+show_typing() { HIDDEN='' && stty echo < /dev/tty; }
 
 agree() {
   ask HOMELAB_YES "$1 (y/n)" "$2 (s/n)" "$3"
@@ -74,6 +83,7 @@ finish() {
   # from here on nothing stops it, not even a message with no terminal to go to
   trap '' INT TERM HUP PIPE
   set +e
+  [ -z "$HIDDEN" ] || show_typing
   [ -z "$SWAPPING" ] || put_back
   rm -rf "$TMP"
   exit "$CODE"
@@ -475,9 +485,15 @@ install_server() {
 
   get scripts/host-metrics.sh "$TMP/host-metrics.sh"
   get scripts/disk-health.sh "$TMP/disk-health.sh"
+  get scripts/disk-alert.sh "$TMP/disk-alert.sh"
   mkdir -p "$LIB" "$CONF"
   install -m 755 "$TMP/host-metrics.sh" "$LIB/host-metrics.sh"
-  if real_disks; then install -m 755 "$TMP/disk-health.sh" "$LIB/disk-health.sh"; else rm -f "$LIB/disk-health.sh"; fi
+  if real_disks; then
+    install -m 755 "$TMP/disk-health.sh" "$TMP/disk-alert.sh" "$LIB"
+    alert
+  else
+    rm -f "$LIB/disk-health.sh" "$LIB/disk-alert.sh"
+  fi
   WAS=$(saved NAME server)
   if [ -n "$WAS" ] && [ "$WAS" != "$NAME" ]; then
     rm -f "$CONF/key" "$CONF/key.pub" # the DeskDot machine knows the old name by this key
@@ -520,6 +536,66 @@ real_disks() { # a virtual machine has none to look after
 }
 
 install_smartmontools() { DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends smartmontools; }
+
+alert() { # Uptime Kuma warns the phone when a disk gets worse, or when this server says nothing for 2 hours
+  if [ -z "${HOMELAB_PUSH:-}" ] && [ -s "$CONF/disk-alert" ]; then
+    write_alert_units
+    return 0
+  fi
+  # the one that was set up by hand stays
+  [ ! -e /etc/homelab-disk-alert ] && command -v curl > /dev/null || return 0
+  [ -z "$TTY" ] || say "
+Uptime Kuma can warn your phone when a disk gets worse. Create a monitor there, of the type Push, with a heartbeat
+interval of 7200 seconds, and copy its address." "
+O Uptime Kuma pode avisar seu celular quando um disco piorar. Crie um monitor lá, do tipo Push, com intervalo de
+7200 segundos, e copie o endereço dele."
+  while :; do
+    ask_secret HOMELAB_PUSH "Push address, which does not show up here (Enter = no)" \
+      "Endereço push, que não aparece aqui (Enter = não)" ""
+    [ -n "$ANSWER" ] || return 0
+    PUSH=${ANSWER%%\?*}
+    if printf '%s\n' "$PUSH" | grep -qxE 'https?://[A-Za-z0-9._:/@%-]+/api/push/[A-Za-z0-9_-]+'; then
+      (umask 077 && printf '%s\n' "$PUSH" > "$CONF/disk-alert.new")
+      mv "$CONF/disk-alert.new" "$CONF/disk-alert"
+      if SAID=$("$LIB/disk-alert.sh" now 2>&1); then
+        write_alert_units
+        say "Uptime Kuma got it: $SAID. To see the alert on your phone, run: $LIB/disk-alert.sh test" \
+          "O Uptime Kuma recebeu: $SAID. Para ver o aviso no celular, rode: $LIB/disk-alert.sh test"
+        return 0
+      fi
+      rm -f "$CONF/disk-alert"
+      say "Uptime Kuma did not take it: $SAID" "O Uptime Kuma não aceitou: $SAID"
+    else
+      say "That is not the address of a Push monitor, such as http://kuma.local:3001/api/push/..." \
+        "Esse não é o endereço de um monitor Push, como http://kuma.local:3001/api/push/..."
+    fi
+    [ -n "$TTY" ] && [ -z "${HOMELAB_PUSH:-}" ] || return 0
+  done
+}
+
+write_alert_units() {
+  cat > "$UNIT-alert.service" << EOF
+[Unit]
+Description=Tell Uptime Kuma how the disks are
+
+[Service]
+Type=oneshot
+ExecStart=$LIB/disk-alert.sh
+EOF
+  cat > "$UNIT-alert.timer" << EOF
+[Unit]
+Description=Check the disks every hour
+
+[Timer]
+OnBootSec=6min
+OnUnitActiveSec=1h
+
+[Install]
+WantedBy=timers.target
+EOF
+  systemctl daemon-reload
+  systemctl enable -q --now homelab-screens-alert.timer
+}
 
 pair() {
   WHY=$(send 2>&1) && return 0
@@ -640,6 +716,29 @@ check_server() {
     GOOD_HERE=1
     say "! No backup file in $BACKUPS" "! Nenhum arquivo de backup em $BACKUPS"
   fi
+  if [ -x "$LIB/disk-alert.sh" ]; then
+    DISKS=$("$LIB/disk-alert.sh" look || :)
+    case $DISKS in
+      "up "*) say "  Disks: ${DISKS#* }" "  Discos: ${DISKS#* }" ;;
+      *)
+        GOOD_HERE=1
+        say "! Disks: ${DISKS#* }" "! Discos: ${DISKS#* }"
+        ;;
+    esac
+  fi
+  if [ -s "$CONF/disk-alert" ]; then
+    if ! systemctl is-active -q homelab-screens-alert.timer; then
+      GOOD_HERE=1
+      say "! The phone alert is off. To turn it on: systemctl enable --now homelab-screens-alert.timer" \
+        "! O aviso no celular está desligado. Para ligar: systemctl enable --now homelab-screens-alert.timer"
+    elif systemctl is-failed -q homelab-screens-alert.service; then
+      GOOD_HERE=1
+      say "! The last phone alert did not reach Uptime Kuma. See: journalctl -u homelab-screens-alert" \
+        "! O último aviso no celular não chegou ao Uptime Kuma. Veja: journalctl -u homelab-screens-alert"
+    else
+      say "  The phone alert is on." "  O aviso no celular está ligado."
+    fi
+  fi
   # shellcheck disable=SC2029,SC2086 # one word for each option
   if WHY=$(printf '%s\n' "$NUMBERS" | ssh $OPTIONS "$ACCOUNT@$PANEL" 2>&1); then
     say "  The numbers arrive at the DeskDot machine." "  Os números chegam na máquina do DeskDot."
@@ -688,9 +787,14 @@ remove_account() { # its last login takes a few seconds to end
 
 stop_sending() {
   systemctl disable -q --now homelab-screens.timer || :
-  rm -f "$UNIT.service" "$UNIT.timer"
+  [ ! -f "$UNIT-alert.timer" ] || {
+    systemctl disable -q --now homelab-screens-alert.timer || :
+    say "Now delete the Push monitor in Uptime Kuma, or it will warn that this server stopped." \
+      "Agora apague o monitor Push no Uptime Kuma, senão ele vai avisar que este servidor parou."
+  }
+  rm -f "$UNIT.service" "$UNIT.timer" "$UNIT-alert.service" "$UNIT-alert.timer"
   systemctl daemon-reload
-  rm -rf "$LIB" "$CONF/server.conf" "$CONF/key" "$CONF/key.pub" "$CONF/known_hosts"
+  rm -rf "$LIB" "$CONF/server.conf" "$CONF/key" "$CONF/key.pub" "$CONF/known_hosts" "$CONF/disk-alert"
   rmdir "$CONF" 2> /dev/null || :
 }
 
@@ -731,7 +835,7 @@ remove() {
 
 # ---------------------------------------------------------------- the start
 main() {
-  TMP='' SWAPPING='' HERE='' TTY=''
+  TMP='' SWAPPING='' HIDDEN='' HERE='' TTY=''
   umask 022
   choose_language
   [ "$(id -u)" = 0 ] || die "Run this as root, or with sudo." "Rode como root, ou com sudo."

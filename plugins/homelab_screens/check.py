@@ -120,15 +120,18 @@ def chosen(app: HostApp) -> list[tuple[str, str]]:
     return [(name, path) for name, path in app.hosts() if path and (path not in examples or Path(path).exists())]
 
 
+def lacks(app: HomelabApp) -> str:
+    """What no server sends to this screen. Only some of them is fine: a virtual machine has no disks of its own."""
+    data = [d for _, path in chosen(app) if (d := app.data(path))] if isinstance(app, HostApp) else []
+    return app.missing(data[0]) if data and all(map(app.missing, data)) else ""
+
+
 def problems(app: HomelabApp, tr: dict[str, str]) -> list[str]:
     """What is wrong in this screen, besides servers that do not send: those have their own line."""
     if not isinstance(app, HostApp):
         return app.problems()
-    found = super(HostApp, app).problems()  # such as the ones of Uptime Kuma
-    if not chosen(app):
-        return [*found, tr["none"]]
-    data = ((name, app.data(path)) for name, path in chosen(app))
-    return found + [f"{name}: {why}" for name, d in data if d and (why := app.missing(d))]
+    why = lacks(app) if chosen(app) else tr["none"]
+    return [*super(HostApp, app).problems(), *([why] if why else [])]  # the others, such as the ones of Uptime Kuma
 
 
 async def report(engine: Any, lang: str) -> dict[str, Any]:
@@ -160,6 +163,8 @@ async def report(engine: Any, lang: str) -> dict[str, Any]:
             say(tr["kuma"], len(monitors))
     servers(apps, hosts, say, tr)
 
+    others = [app for app in others if not lacks(app)]
+    apps = [*listed, *others]
     found: dict[str, list[str]] = {}
     fine = []
     for app in apps:

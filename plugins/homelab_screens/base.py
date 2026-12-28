@@ -270,6 +270,12 @@ class HostApp(HomelabApp):
         """What this screen needs and the server does not send."""
         return ""
 
+    def senders(self) -> list[tuple[str, str]]:
+        """The servers to show. With more than two, the ones that do not have what this screen shows are left out."""
+        found = self.hosts()
+        have = [(title, path) for title, path in found if not ((d := self.data(path)) and self.missing(d))]
+        return have if len(found) > 2 and have else found
+
     def silent(self) -> bool:
         """No server is sending its numbers."""
         return all(self.data(path) is None for _, path in self.hosts())

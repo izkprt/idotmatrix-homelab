@@ -13,11 +13,14 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import termios
 import threading
 import time
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from typing import ClassVar
+from urllib.parse import unquote_plus
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).parents[1]
@@ -51,6 +54,7 @@ case $verb in
     exec setsid ./deskdot serve --config deskdot.toml > "$BOX/log" 2>&1 < /dev/null &
     echo $! > "$BOX/pid" ;;
   is-active) case $unit in *.timer) [ ! -f "$BOX/no-timer" ] ;; *) [ ! -f "$BOX/no-ssh" ] ;; esac ;;
+  is-failed) [ -f "$BOX/failed" ] ;;
   is-enabled) false ;;
 esac
 """
@@ -75,7 +79,15 @@ def git(*args):
 
 
 class Kuma(BaseHTTPRequestHandler):
+    pushed: ClassVar[list[str]] = []
+
     def do_GET(self):
+        if self.path.startswith("/api/push/"):
+            token, _, said = self.path.removeprefix("/api/push/").partition("?")
+            self.send_response(200 if token == "s3cret" else 404)
+            self.end_headers()
+            self.pushed.append(unquote_plus(said))
+            return
         names = ["Router", "Internet"] if "home" in self.path else ["Router", "Fibre"]
         found = self.path.startswith("/api/status-page/") and "missing" not in self.path
         page = {"publicGroupList": [{"monitorList": [{"id": i, "name": n} for i, n in enumerate(names)]}]}
@@ -125,8 +137,9 @@ class Box:
         script = (ROOT / "install.sh").read_text()
         for real in ("/etc/", "/usr/local/lib/", "/var/lib/"):
             script = re.sub(rf"(?<![\w}}]){real}", f"{self.root}{real}", script)
-        path = self.root / "copy/plugins/homelab_screens/check.py"
-        path.write_text(path.read_text().replace('"/var/lib/', f'"{self.root}/var/lib/'))
+        for file, folder in (("plugins/homelab_screens/check.py", "/var/lib/"), ("scripts/disk-alert.sh", "/etc/")):
+            path = self.root / "copy" / file
+            path.write_text(re.sub(rf'(?<=[ "]){folder}', f"{self.root}{folder}", path.read_text()))
         self.write("copy/install.sh", script)
         self.write("alone/install.sh", script)
         self.write("copy/scripts/host-metrics.sh", 'echo "{\\"cpu\\":1,\\"disk\\":\\"$1\\",\\"backup\\":\\"$2\\"}"\n')
@@ -231,6 +244,31 @@ class Install(unittest.TestCase):
     def failed(self, done):
         self.assertEqual(done.returncode, 1, done.stdout)
         return done.stdout
+
+    def typed(self, box, args, answers, code=0):
+        """The same in a terminal: [(question, answer or None)]. Returns all that showed up in it."""
+        child, terminal = pty.fork()
+        if not child:
+            os.execvpe("sh", ["sh", str(box.root / "copy" / "install.sh"), *args], box.env)
+        said = before = ""
+        for question, answer in answers:
+            while question not in said:
+                try:
+                    said += os.read(terminal, 4096).decode(errors="ignore")
+                except OSError:
+                    self.fail(f"{question} did not show up in: {said}")
+            seen, said = said.split(question, 1)
+            before += seen + question
+            if answer is not None:
+                time.sleep(0.1)  # a person does not type before the question
+                os.write(terminal, answer.encode() if answer == "\x03" else f"{answer}\n".encode())
+        with open(terminal, "rb", buffering=0) as rest:
+            with contextlib.suppress(OSError):  # it ended
+                while more := rest.read(4096):
+                    said += more.decode(errors="ignore")
+            self.assertTrue(termios.tcgetattr(rest)[3] & termios.ECHO, "the terminal no longer shows what is typed")
+        self.assertEqual(os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]), code, before + said)
+        return before + said
 
     def kuma(self):
         server = HTTPServer(("127.0.0.1", 0), Kuma)
@@ -515,26 +553,7 @@ exec {real} "$@"''',
             ("Qual deles", "fibre"),
             ("Pronto", None),
         ]
-        child, terminal = pty.fork()
-        if not child:
-            os.execvpe("sh", ["sh", str(box.root / "copy" / "install.sh")], box.env)
-        said = ""
-        for question, answer in answers:
-            while question not in said:
-                try:
-                    said += os.read(terminal, 4096).decode(errors="ignore")
-                except OSError:
-                    self.fail(f"{question} did not show up in: {said}")
-            said = said.split(question, 1)[1]
-            if answer is not None:
-                os.write(terminal, f"{answer}\n".encode())
-        with open(terminal, "rb", buffering=0) as rest:
-            try:
-                while rest.read(4096):
-                    pass
-            except OSError:  # it ended
-                pass
-        self.assertEqual(os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]), 0)
+        self.typed(box, [], answers)
         now = box.screens()
         self.assertEqual((now["status"]["slug"], now["internet"]["monitor"]), ("default", "Fibre"))
 
@@ -834,7 +853,85 @@ class OnAServer(Install):
         self.assertEqual(box.files(lib), ["host-metrics.sh"])
         box.write("net")
         self.failed(box.install("server"))
-        self.assertEqual(box.files(lib), ["disk-health.sh", "host-metrics.sh"])
+        self.assertEqual(box.files(lib), ["disk-alert.sh", "disk-health.sh", "host-metrics.sh"])
+
+    def with_disks(self, health="98"):
+        """A server with a disk of its own, that already sends its numbers."""
+        box = Box(self).with_deskdot(self)
+        self.worked(box.install(lang="en"))
+        box.api("apps/homelab_status/settings", {"updates": False})
+        box.write("real")
+        box.tool("smartctl", ":")
+        box.write("copy/scripts/disk-health.sh", '#!/bin/sh\ncat "$BOX/disks"\n')
+        box.write("disks", f'[{{"type":"SSD","ok":true,"life":{health}}}]\n')
+        Kuma.pushed.clear()
+        return box
+
+    def test_the_phone_alert(self):
+        box, push = self.with_disks(), f"http://{self.kuma()}/api/push/"
+        conf, timer = "etc/homelab-screens/disk-alert", "etc/systemd/system/homelab-screens-alert.timer"
+        self.worked(box.install("server"))  # nobody to ask
+        for wrong, said in ((push, "not the address"), ("http://kuma/status/x", "not the address"),
+                            ('http://k/api/push/x"\noutput = "/x', "not the address"),
+                            (f"{push}other", "did not take it")):  # fmt: skip
+            self.assertIn(said, self.worked(box.install("server", push=wrong)))
+            self.assertFalse((box.root / conf).exists() or (box.root / timer).exists(), wrong)
+        Kuma.pushed.clear()
+        said = self.worked(box.install("server", push=f"{push}s3cret?status=up&msg=OK&ping="))
+        self.assertIn("Uptime Kuma got it: up SSD 98%", said)
+        self.assertNotIn("s3cret", said)
+        self.assertEqual(Kuma.pushed, ["status=up&msg=SSD 98%"])
+        self.assertEqual((box.read(conf), (box.root / conf).stat().st_mode & 0o777), (f"{push}s3cret\n", 0o600))
+        self.assertIn("enable -q --now homelab-screens-alert.timer", box.read("systemctl"))
+
+        # what the unit runs, and the test that the installer suggests
+        alert = re.search("ExecStart=(.*)", box.read(timer.replace(".timer", ".service")))[1]
+        for args, sent in (([], "status=up&msg=SSD 98%"), (["test"], "status=down&msg=test, ignore it")):
+            subprocess.run([alert, *args], env=box.env, check=True, capture_output=True)
+            self.assertEqual(Kuma.pushed[-1], sent)
+
+        # an update keeps it, with nothing to answer
+        box.write("systemctl")
+        self.assertNotIn("Kuma", self.worked(box.install("server")))
+        self.assertEqual(box.read(conf), f"{push}s3cret\n")
+        self.assertIn("homelab-screens-alert.timer", box.read("systemctl"))
+
+        # check tells about it, and sends nothing
+        Kuma.pushed.clear()
+        said = self.worked(box.install("check"))
+        self.assertIn("  Disks: SSD 98%\n  The phone alert is on.", said)
+        box.write("disks", '[{"type":"HD","ok":false,"gone":true}]\n')
+        box.write("failed")
+        said = self.failed(box.install("check"))
+        self.assertIn("! Disks: HD is missing\n! The last phone alert did not reach", said)
+        self.assertEqual((Kuma.pushed, "s3cret" in said), ([], False))
+
+        self.assertIn("delete the Push monitor", self.worked(box.install("remove", yes="y")))
+        self.assertEqual(box.files("etc") + box.files("usr") + box.files("var"), [])
+
+    def test_the_phone_alert_set_up_by_hand_stays(self):
+        box = self.with_disks()
+        box.write("etc/homelab-disk-alert", "http://mine\n")
+        said = self.worked(box.install("server", push=f"http://{self.kuma()}/api/push/s3cret"))
+        self.assertNotIn("Push", said)
+        self.assertEqual((Kuma.pushed, box.files("etc/systemd/system")),
+                         ([], ["homelab-screens.service", "homelab-screens.timer"]))  # fmt: skip
+
+    def test_the_push_address_does_not_show_up_when_typed(self):
+        box, push = self.with_disks("5"), f"http://{self.kuma()}/api/push/"
+        self.worked(box.install("server"))
+        said = self.typed(box, ["server"], [
+            ("Address of the DeskDot", ""), ("Short name", ""), ("Backup files", ""), ("7200 seconds", None),
+            ("Push address", f"{push}wr0ng"), ("did not take it", None), ("Push address", f"{push}s3cret"),
+            ("got it: down SSD 5%: worn out", None), ("Done", None),
+        ])  # fmt: skip
+        self.assertNotIn("wr0ng", said)
+        self.assertNotIn("s3cret", said)
+        self.assertEqual(Kuma.pushed[-1], "status=down&msg=SSD 5%: worn out")
+        # stopped with the question open, the terminal shows again what is typed
+        (box.root / "etc/homelab-screens/disk-alert").unlink()
+        questions = [("Address of the DeskDot", ""), ("Short name", ""), ("Backup files", ""), ("Push address", "\x03")]
+        self.typed(box, ["server"], questions, code=1)
 
     def test_says_what_is_wrong(self):
         box = Box(self)
