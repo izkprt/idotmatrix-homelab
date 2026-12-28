@@ -150,8 +150,7 @@ async def report(engine: Any, lang: str) -> dict[str, Any]:
     apps = [*listed, *others]
     hosts, release = map(apart(engine, shared).provider, ("homelab_hostfile", "homelab_release"))
     release.want(engine._make_settings("homelab_status", None).updates)
-    for path in NUMBERS.glob("*.json"):
-        hosts.want(str(path))
+    hosts.want(report, map(str, NUMBERS.glob("*.json")))
     for app in apps:
         app.on_start()
     await asyncio.gather(*map(read, [*shared.values(), *(p for app in apps for p in app.ctx.own.values())]))

@@ -64,6 +64,10 @@ class HostRules(unittest.TestCase):
         self.check(history(70, temp=None))
         self.check(history(70, cpu=99), now=NOW + 200)
 
+    def test_what_is_not_a_number(self):
+        for odd in (float("inf"), float("-inf"), float("nan"), "99", [99]):
+            self.check(history(70, 8, dict.fromkeys(("cpu", "ram", "disk", "temp"), odd)))
+
 
 class PingRules(unittest.TestCase):
     def test_slow(self):
@@ -194,8 +198,10 @@ class NewAddress(unittest.IsolatedAsyncioTestCase):
 
     async def asyncSetUp(self):
         self.gave_up = asyncio.Event()  # until then, `old` does not answer
+        self.asked = []
 
     async def get(self, url, headers=None):
+        self.asked.append(url)
         if "old" in url:
             await self.gave_up.wait()
             raise httpx.ConnectTimeout("")
@@ -210,21 +216,37 @@ class NewAddress(unittest.IsolatedAsyncioTestCase):
     async def test_of_a_screen_that_is_not_on_the_panel(self):
         kuma, files = self.start(providers.KumaProvider), self.start(providers.HostProvider)
         with patch.object(providers.HostProvider, "_read", staticmethod(lambda _: dict(CALM, _at=NOW))):
-            for p, first, second in ((kuma, ("http://a", "s"), ("http://b", "s")), (files, ("a",), ("b",))):
-                p.want(*first)
+            for p, first, second in ((kuma, ("http://a", "s"), ("http://b", "s")), (files, "a", "b")):
+                p.want(self, [first])
                 p.acquire()
                 await asyncio.sleep(0.05)
                 p.release()
-                p.want(*second)
+                p.want(self, [second])
                 await asyncio.sleep(0.05)
                 p.acquire()
                 await asyncio.sleep(0.05)
-                self.assertEqual(len(p.value), 2, p.name)
+                self.assertIn(second, p.value, p.name)
+
+    async def test_the_old_one_is_left_alone(self):
+        kuma, other = self.start(providers.KumaProvider), type("Screen", (), {})()
+        kuma.acquire()
+        for screen, server in ((self, "http://a"), (other, "http://a"), (self, "http://b")):
+            kuma.want(screen, [(server, "s")])
+        self.assertEqual(kuma.wanted, {("http://a", "s"), ("http://b", "s")}, "another screen still uses it")
+        kuma.want(other, [("http://b", "s")])
+        await asyncio.sleep(0.05)
+        self.asked.clear()
+        kuma.refresh()
+        await asyncio.sleep(0.05)
+        self.assertEqual({url[:8] for url in self.asked}, {"http://b"})
+        del other
+        kuma.want(self, [])
+        self.assertEqual(kuma.wanted, set(), "nor is one of a screen that is gone")
 
     async def test_while_the_old_one_does_not_answer(self):
         kuma, speed = self.start(providers.KumaProvider), self.start(providers.SpeedProvider)
         for server in ("http://old", "http://new"):
-            kuma.want(server, "s")
+            kuma.want(self, [(server, "s")])
             speed.configure(server)
             kuma.acquire()
             speed.acquire()

@@ -167,7 +167,7 @@ class KumaApp(HomelabApp):
         super().on_start()
         p = self.provider("homelab_kuma")
         if p is not None:
-            p.want(self.settings.url, self.settings.slug)
+            p.want(self, [(self.settings.url, self.settings.slug)] if self.settings.url else [])
 
     def monitors(self) -> list[dict[str, Any]] | None:
         """None when there is no data, or it is too old to trust."""
@@ -237,8 +237,7 @@ class HostApp(HomelabApp):
         super().on_start()
         p = self.provider("homelab_hostfile")
         if p is not None:
-            for _, path in self.hosts():
-                p.want(path)
+            p.want(self, [path for _, path in self.hosts() if path])
 
     def data(self, path: str) -> dict[str, Any] | None:
         p = self.provider("homelab_hostfile")

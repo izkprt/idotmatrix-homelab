@@ -12,8 +12,8 @@ from deskdot.gfx import Frame, draw_marquee, scale
 from deskdot.gfx.font import measure
 
 from .base import HOLD, MAIN_LANGUAGE, AlertApp, KumaApp, KumaSettings, secret
-from .draw import AMBER, BLUE, GREEN, GREY, RED, WHITE, heading, large, short_wait, speed_text
 from .check import report
+from .draw import AMBER, BLUE, GREEN, GREY, RED, WHITE, heading, large, short_wait, speed_text
 from .rules import DOWN, MAINTENANCE, PENDING, SPEED_STALE, UP
 
 

@@ -8,10 +8,12 @@ import re
 import time
 from base64 import b64encode
 from collections import deque
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
+from weakref import WeakKeyDictionary
 
 import httpx
 
@@ -91,12 +93,19 @@ class SharedProvider(Provider[dict[Any, Any]]):
 
     def __init__(self, hub: Any) -> None:
         super().__init__(hub)
-        self.wanted: set[Any] = set()
+        self.asked: WeakKeyDictionary[Any, set[Any]] = WeakKeyDictionary()  # by each screen
         self.errors: dict[Any, str] = {}
 
-    def ask(self, what: Any) -> None:
-        if what not in self.wanted:
-            self.wanted.add(what)
+    @property
+    def wanted(self) -> set[Any]:
+        return set().union(*self.asked.values())
+
+    def want(self, screen: Any, what: Iterable[Any]) -> None:
+        """What this screen needs from now on, in place of what it asked for before."""
+        what = set(what)
+        new = what - self.wanted
+        self.asked[screen] = what
+        if new:
             self.refresh()
 
     def acquire(self) -> None:
@@ -116,10 +125,6 @@ class KumaProvider(SharedProvider):
     def __init__(self, hub: Any) -> None:
         super().__init__(hub)
         self.fresh: dict[tuple[str, str], float] = {}
-
-    def want(self, url: str, slug: str) -> None:
-        if url:
-            self.ask((url, slug))
 
     def monitors(self, url: str, slug: str) -> list[dict[str, Any]] | None:
         """None when there is no data, or it is too old to trust."""
@@ -144,18 +149,18 @@ class KumaProvider(SharedProvider):
 
     async def fetch(self) -> dict[tuple[str, str], list[dict[str, Any]]]:
         value = dict(self.value or {})
-        done: set[tuple[str, str]] = set()
-        while pages := list(self.wanted - done):  # again for a page asked for in the meantime
+        done: dict[tuple[str, str], Any] = {}
+        while pages := list(self.wanted - set(done)):  # again for a page asked for in the meantime
             results = await asyncio.gather(*(self._one(*page) for page in pages), return_exceptions=True)
-            done.update(pages)
-            for page, res in zip(pages, results, strict=True):
-                if not isinstance(res, BaseException):
-                    value[page], self.fresh[page] = res, time.time()
-                    self.errors.pop(page, None)
-                    continue
+            done.update(zip(pages, results, strict=True))
+        for page, res in done.items():
+            if isinstance(res, BaseException):
                 self.errors[page] = explain(res)
-                if len(self.wanted) == 1:
-                    raise res
+            else:
+                value[page], self.fresh[page] = res, time.time()
+                self.errors.pop(page, None)
+        if len(self.wanted) == 1 and isinstance(res := done[next(iter(self.wanted))], BaseException):
+            raise res
         return value
 
 
@@ -169,10 +174,6 @@ class HostProvider(SharedProvider):
     def __init__(self, hub: Any) -> None:
         super().__init__(hub)
         self.history: dict[str, deque[dict[str, Any]]] = {}
-
-    def want(self, path: str) -> None:
-        if path:
-            self.ask(path)
 
     @staticmethod
     def _read(path: str) -> dict[str, Any] | str:
@@ -192,7 +193,7 @@ class HostProvider(SharedProvider):
 
     async def fetch(self) -> dict[str, dict[str, Any]]:
         out = {}
-        for path in list(self.wanted):
+        for path in self.wanted:
             d = await asyncio.to_thread(self._read, path)
             if isinstance(d, str):
                 self.errors[path] = d

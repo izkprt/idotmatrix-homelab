@@ -41,7 +41,7 @@ def host_anomalies(past: list[dict[str, Any]], now: float, s: Any) -> list[dict[
     out = []
     start = past[-1]["_at"] - SUSTAIN
     for key in ("temp", "disk", "cpu", "ram"):
-        series = [(d["_at"], d[key]) for d in past if isinstance(d.get(key), (int, float))]
+        series = [(d["_at"], d[key]) for d in past if is_number(d.get(key))]
         if not series or series[-1][0] != past[-1]["_at"]:
             continue
         warn, crit = limits(s, key)

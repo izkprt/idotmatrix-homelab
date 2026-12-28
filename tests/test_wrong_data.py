@@ -23,6 +23,7 @@ ODD = (
     10**30,
     float("nan"),
     float("inf"),
+    float("-inf"),
     True,
     [],
     {},
