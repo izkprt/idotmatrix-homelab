@@ -489,6 +489,21 @@ class OnAServer(Install):
         self.worked(box.install("remove", yes="y"))
         self.assertEqual(box.files("etc") + box.files("usr") + box.files("var"), [])
 
+    def test_nothing_is_left_with_screens_installed_by_hand(self):
+        box = Box(self).with_deskdot(self)
+        self.worked(box.install(lang="en"))
+        for folder in ("etc", "var/lib"):  # as if it had not been the installer
+            shutil.rmtree(box.root / folder / "homelab-screens")
+        name, key = self.allow_line(self.failed(box.install("server", lang="en", panel="localhost")))
+        self.worked(box.install("allow", name, key))
+        self.worked(box.install("server"))
+        self.assertTrue((box.root / "account").exists())
+        self.worked(box.install("remove", name))
+        self.assertFalse((box.root / "account").exists())
+        for folder in ("etc", "usr/local/lib", "var/lib"):
+            self.assertFalse((box.root / folder / "homelab-screens").exists(), folder)
+        self.assertEqual(box.screens()["host"]["path"], "data/host.json")
+
     def test_disks_of_a_real_machine(self):
         box = Box(self)
         box.tool("apt-get", 'echo "$*" >> "$BOX/apt"; [ -f "$BOX/net" ] && ln -sf /bin/true "$BOX/bin/smartctl"')

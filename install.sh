@@ -516,6 +516,11 @@ remove_server() {
   rm -f "$FILE.json" "$FILE.new"
   find_deskdot
   api forget "$FILE.json" || :
+  if [ ! -s "$KEYS" ]; then # it was the last one
+    remove_account
+    rm -rf "$DATA/.ssh"
+    rmdir "$DATA/numbers" "$DATA" 2> /dev/null || :
+  fi
   say "$1 can no longer send its numbers." "$1 não pode mais enviar os números."
 }
 
@@ -533,6 +538,7 @@ stop_sending() {
   rm -f "$UNIT.service" "$UNIT.timer"
   systemctl daemon-reload
   rm -rf "$LIB" "$CONF/server.conf" "$CONF/key" "$CONF/key.pub" "$CONF/known_hosts"
+  rmdir "$CONF" 2> /dev/null || :
 }
 
 remove() {
