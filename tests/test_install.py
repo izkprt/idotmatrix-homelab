@@ -1,5 +1,6 @@
 """install.sh on made-up machines: a folder for each one, with fake system tools and a real DeskDot on a simulator."""
 
+import contextlib
 import io
 import json
 import os
@@ -13,6 +14,7 @@ import sys
 import tarfile
 import tempfile
 import threading
+import time
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -334,6 +336,55 @@ exec {real} "$@"''',
 
     def test_full_disk_at_any_step(self):
         self.interrupted('case $0 in */cp) echo "cp: No space left on device" >&2; esac; exit 1', 7)
+
+    def test_the_connection_is_lost(self):
+        """The terminal goes away with DeskDot stopped: the messages have nowhere to go, but DeskDot must come back."""
+        box = Box(self).with_deskdot(self)
+        self.worked(box.install(lang="en"))
+        good = box.read("app/plugins/homelab.py")
+        (box.root / "tmp").mkdir()
+        box.env["TMPDIR"] = f"{box.root}/tmp"
+        real = f"{box.root}/bin/systemctl.real"
+        (box.root / "bin/systemctl").rename(real)
+        box.tool(
+            "systemctl",
+            f"""{real} "$@" || exit
+[ "$1" != "$(cat "$BOX/at")" ] || {{ echo > "$BOX/at"; touch "$BOX/now"; while [ -f "$BOX/now" ]; do :; done; }}""",
+        )
+
+        def lose_it(at, *args):
+            box.write("at", at)
+            pid, terminal = pty.fork()
+            if pid == 0:
+                os.execvpe("sh", ["sh", str(box.root / "copy/install.sh"), *args], {**box.env, "HOMELAB_YES": "y"})
+            while not (box.root / "now").exists():
+                time.sleep(0.02)
+            os.close(terminal)
+            time.sleep(0.1)
+            (box.root / "now").unlink()
+            os.waitpid(pid, 0)
+
+        for at in ("stop", "start"):
+            with self.subTest(at):
+                box.write("copy/plugins/homelab.py", f"{good}# {at}\n")
+                lose_it(at)
+                self.assertIn("status", box.screens())
+                self.assertEqual(box.read("app/plugins/homelab.py"), good)
+                self.assertEqual(list((box.root / "tmp").iterdir()), [])
+        # the same when what reads its messages ends first, as in `| head -1`
+        subprocess.run(f"sh {box.root}/copy/install.sh | true", shell=True, env=box.env, check=True)
+        self.assertEqual(list((box.root / "tmp").iterdir()), [])
+        self.worked(box.install())
+        self.assertIn("status", box.screens())
+        lose_it("stop", "remove")
+        for _ in range(50):  # nothing waits for DeskDot to start here
+            with contextlib.suppress(OSError):
+                self.assertEqual(box.screens(), {})
+                break
+            time.sleep(0.1)
+        else:
+            self.fail("DeskDot did not come back")
+        self.assertEqual(box.files("app/plugins"), ["other.py"])
 
     def test_works_again_after_a_power_cut(self):
         box = Box(self).with_deskdot(self)

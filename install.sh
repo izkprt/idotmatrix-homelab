@@ -69,6 +69,9 @@ get() { # a file of the project, where to put it
 finish() {
   CODE=$?
   trap - EXIT
+  # from here on nothing stops it, not even a message with no terminal to go to
+  trap '' INT TERM HUP PIPE
+  set +e
   [ -z "$SWAPPING" ] || put_back
   rm -rf "$TMP"
   exit "$CODE"
@@ -564,6 +567,7 @@ remove() {
       for NAME in $(sed -n 's/.* homelab-//p' "$DATA/.ssh/authorized_keys" 2> /dev/null); do
         api forget "$DATA/numbers/$NAME.json" || : # its file goes away too
       done
+      trap '' INT TERM HUP PIPE # DeskDot must not stay stopped
       systemctl stop "$SERVICE"
       rm -rf "$PLUGINS/homelab.py" "$PLUGINS/homelab_screens"
       systemctl start "$SERVICE"
@@ -593,7 +597,7 @@ main() {
   esac
   TMP=$(mktemp -d)
   trap finish EXIT
-  trap 'exit 1' INT TERM HUP
+  trap 'exit 1' INT TERM HUP PIPE
   case ${1:-} in
     "") install_screens ;;
     server) install_server ;;
