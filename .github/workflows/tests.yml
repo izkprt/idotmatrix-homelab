@@ -11,13 +11,50 @@ permissions:
 jobs:
   tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.13"] # the ones DeskDot runs on
     steps:
       - uses: actions/checkout@v7
-      - run: shellcheck scripts/*.sh
+        with:
+          fetch-depth: 0 # with the tags: the installer is tested over every older version
+      - run: shellcheck install.sh scripts/*.sh tests/*.sh
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.13"
+          python-version: ${{ matrix.python }}
       # The plugin imports DeskDot; keep this on the version the README says it was tested with
       - run: pip install "deskdot @ git+https://github.com/shivpatel2468/idotmatrix@v3.10.3"
       - run: python -m unittest discover tests
+
+  # The installer on a clean machine, with the real systemd and SSH, and DeskDot on a simulated panel
+  installer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: DeskDot as a service
+        run: |
+          sudo useradd --system --create-home --home-dir /opt/deskdot deskdot
+          sudo "$(command -v python)" -m venv /opt/deskdot/.venv
+          sudo /opt/deskdot/.venv/bin/pip install -q "deskdot @ git+https://github.com/shivpatel2468/idotmatrix@v3.10.3"
+          echo 'device = "sim"' | sudo tee /opt/deskdot/deskdot.toml
+          sudo mkdir /opt/deskdot/plugins
+          sudo chown -R deskdot: /opt/deskdot
+          sudo tee /etc/systemd/system/deskdot.service << 'EOF'
+          [Service]
+          User=deskdot
+          WorkingDirectory=/opt/deskdot
+          ExecStart=/opt/deskdot/.venv/bin/python -m deskdot serve --config /opt/deskdot/deskdot.toml
+          KillSignal=SIGINT
+          EOF
+          sudo systemctl daemon-reload
+          sudo systemctl start deskdot
+      - name: SSH
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq openssh-server && sudo systemctl start ssh
+      # twice: what it removes must really be gone
+      - run: sudo sh tests/clean_machine.sh && sudo sh tests/clean_machine.sh
