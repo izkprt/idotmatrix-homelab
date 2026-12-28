@@ -12,11 +12,18 @@ Issues and pull requests are welcome, in English or Portuguese.
   python -m unittest discover tests
   ```
 
+  The installer's own tests take about 4 minutes and need Linux. This runs all the others, in seconds:
+  `python -m unittest discover tests -p "test_[!i]*.py"`
 - `tests/screens.png` has every screen in every state. If you change a screen or add one, add its scenes to
   `tests/scenes.py`, run `python tests/scenes.py`, look at the new picture and commit it. It also redraws the pictures
   in `docs/`.
-- The scripts are plain `sh`, checked with [ShellCheck](https://www.shellcheck.net/) and tested on a made-up machine in
-  `tests/test_scripts.py`.
+- The scripts and the installer are plain `sh`, checked with [ShellCheck](https://www.shellcheck.net/) and tested on made-up
+  machines in `tests/test_scripts.py` and `tests/test_install.py`. From a copy of the project, `sudo sh install.sh` uses
+  that copy instead of downloading. `tests/clean_machine.sh` runs it for real, on a machine you can throw away; GitHub does
+  that in each pull request.
+- `tests/test_wrong_data.py` changes the data of every screen at random: a wrong answer must never stop the panel. Read what
+  comes from outside with care in `providers.py`, because DeskDot does not forgive an error in `relevant` or `wants_focus`.
+- `tests/test_docs.py` checks that both READMEs say the same, and that what they name exists.
 - Texts are in the `TEXT`, `DAYS` and `CONDITIONS_PT` tables of `texts.py`. A new language needs an entry in `TEXT` and `DAYS`
   and an option in `LANGUAGES` in `base.py`. The font has no accents.
 - When reporting a bug, include the DeskDot version and its log. Remove addresses, keys and names first.
@@ -86,4 +93,7 @@ help others, send it in a pull request.
 Ideas that would help: more languages, other download clients or media servers, temperature on more machines
 (`scripts/host-metrics.sh` knows Intel, AMD and Raspberry Pi sensors; others show `--`).
 
-The `homelab.zip` of a release is made with `git archive --format=zip -o homelab.zip HEAD:plugins`.
+## A release
+
+`install.sh` downloads the files of its own version, so set `VERSION` in it to the new tag. The release needs `install.sh`, the
+three files of `scripts/` and `homelab.zip`, made with `git archive --format=zip -o homelab.zip HEAD:plugins`.

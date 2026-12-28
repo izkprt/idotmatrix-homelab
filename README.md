@@ -63,21 +63,43 @@ Close the phone app: DeskDot has to hold the panel's connection.
 
 ## Install
 
-1. Install DeskDot by following [its own instructions](https://github.com/shivpatel2468/idotmatrix#readme).
-2. Download [`homelab.zip`](https://github.com/izkprt/idotmatrix-homelab/releases/latest/download/homelab.zip), unzip it into
-   DeskDot's `plugins/` folder and restart DeskDot. The folder must have `homelab.py` and `homelab_screens` side by side.
-3. In the DeskDot studio, open **Homelab Status**, **Homelab Internet** and **Homelab Clock** and set the Uptime Kuma address
-   (`http://kuma.local:3001`) and the status page slug (the part after `/status/`). In **Homelab Internet**, also set the
-   name of the monitor to follow. The language you choose in **Homelab Status**, English or Portuguese, is used by all
-   the screens; each one can also have its own.
-4. Add the screens to the playlist and press play.
+1. Install DeskDot on a Linux machine with Bluetooth, near the panel, by following [its guide for an always-on
+   service](https://github.com/shivpatel2468/idotmatrix/blob/main/docs/DEPLOY.md).
+2. On that machine, run:
+
+   ```bash
+   curl -fsSL https://github.com/izkprt/idotmatrix-homelab/releases/latest/download/install.sh | sudo sh
+   ```
+
+3. In the DeskDot studio, add the screens you want to the playlist and press play.
+
+It asks for the language and for your Uptime Kuma status page, installs the screens and restarts DeskDot. If they do not
+work there, it puts back what you had. As root on a machine without `sudo`, use only `| sh`.
+
+**To update**, run the same line again. Your settings are kept. **To remove** the screens, end it with
+`| sudo sh -s remove`.
+
+**To read it before running it**: `curl -fsSLO https://github.com/izkprt/idotmatrix-homelab/releases/latest/download/install.sh`, then
+`less install.sh` and `sudo sh install.sh`.
 
 The studio may refuse to open from another computer: see [Security](#security).
 
 A new monitor shows up on its own once you add it to that status page in Uptime Kuma. There is room for 48 dots; above
 that, the count and the alerts still work.
 
+<details>
+<summary>Without the installer, or with DeskDot on Windows or macOS</summary>
+
+1. Download [`homelab.zip`](https://github.com/izkprt/idotmatrix-homelab/releases/latest/download/homelab.zip), unzip it into
+   DeskDot's `plugins/` folder and restart DeskDot. The folder must have `homelab.py` and `homelab_screens` side by side.
+2. In the DeskDot studio, open **Homelab Status**, **Homelab Internet** and **Homelab Clock** and set the Uptime Kuma address
+   (`http://kuma.local:3001`) and the status page slug (the part after `/status/`). In **Homelab Internet**, also set the
+   name of the monitor to follow. The language you choose in **Homelab Status**, English or Portuguese, is used by all
+   the screens; each one can also have its own.
+
 To update, unzip the new version over the old one and restart DeskDot. Your settings are kept.
+
+</details>
 
 ### Certificates (optional)
 
@@ -105,10 +127,35 @@ Set the address and the key of each one in the studio:
 DeskDot stores the keys in plain text in its `data/state.json` and masks them in the studio. Except for the speed test
 token, each one gives full control of its service, so keep the DeskDot machine private.
 
-### Host screen (optional)
+### Your servers (optional)
 
-It reads a JSON file such as `{"cpu":12,"ram":40,"disk":55,"temp":48}`. Anything can write it. To send it from another
-Linux server over SSH, download [the whole
+**Homelab Host**, **Two Hosts**, **Disks**, **Backups** and **Anomaly** show the numbers of your Linux servers. On each
+server, as root, run:
+
+```bash
+curl -fsSL https://github.com/izkprt/idotmatrix-homelab/releases/latest/download/install.sh | sudo sh -s server
+```
+
+It asks for the address of the DeskDot machine, a short name and where your backups are. Then it shows a line to paste on
+the DeskDot machine, which lets this server in. No password is asked. From then on it sends its numbers every 30 seconds
+over SSH.
+
+The first two servers show up on their own in the screens that still have the example file. For another one, set its file
+in the studio: `/var/lib/homelab-screens/numbers/NAME.json`. You can add **Homelab Host** to the playlist once per server,
+each with its own file and **Server name**.
+
+To change the disk or the backups, edit `/etc/homelab-screens/server.conf`. To stop, run the same line with `remove`
+instead of `server`, and `remove NAME` on the DeskDot machine. Only what it remembers of each disk stays, in
+`/var/lib/homelab-disks`.
+
+The temperature works on Intel, AMD and Raspberry Pi. On another machine it shows `--`:
+[tell us its sensor](https://github.com/izkprt/idotmatrix-homelab/issues/3).
+
+<details>
+<summary>Without the installer</summary>
+
+The screens read a JSON file such as `{"cpu":12,"ram":40,"disk":55,"temp":48}`. Anything can write it. To send it from
+another Linux server over SSH, download [the whole
 project](https://github.com/izkprt/idotmatrix-homelab/archive/refs/heads/main.zip), because `homelab.zip` does not have
 the `scripts` and `systemd` folders:
 
@@ -127,16 +174,16 @@ the `scripts` and `systemd` folders:
    `/etc/systemd/system/` and run `systemctl enable --now homelab-metrics.timer`.
 6. In the studio, set the JSON file of **Homelab Host** to `/var/lib/homelab/host.json`.
 
-For more servers, use one key and one JSON file each. **Homelab Two Hosts** shows two of them side by side. You can also
-add **Homelab Host** to the playlist once per server with its own file and **Server name**.
 
-The temperature works on Intel, AMD and Raspberry Pi. On another machine it shows `--`:
-[tell us its sensor](https://github.com/izkprt/idotmatrix-homelab/issues/3).
+For more servers, use one key and one JSON file each.
+
+</details>
 
 ### Disk health (optional)
 
-On each server that sends its numbers, install `smartmontools`, copy `scripts/disk-health.sh` next to
-`host-metrics.sh` and make it executable. In **Homelab Disks**, point to the same JSON files as **Homelab Two Hosts**.
+The installer offers `smartmontools`, which reads the disks, on a server that is not a virtual machine. Without the
+installer, install it, copy `scripts/disk-health.sh` next to `host-metrics.sh`, make it executable and point **Homelab
+Disks** to the same JSON files as **Homelab Two Hosts**.
 
 - **SSD**: the life left, as the disk reports it.
 - **Hard drive**: they do not report it, so it is worked out from the defects with
@@ -153,7 +200,8 @@ ignored. This is an estimate: keep backups.
 Uptime Kuma can warn your phone when a disk turns red, or stops answering, even with the panel off.
 
 1. In Uptime Kuma, add a **Push** monitor with a heartbeat interval of 7200 seconds and the notification you use.
-2. On the server, copy `scripts/disk-alert.sh` next to `disk-health.sh` and make it executable. It needs `curl`.
+2. On the server, copy `disk-alert.sh` and `disk-health.sh` from `scripts` to `/usr/local/bin/` and make them executable.
+   They need `curl` and `smartmontools`.
 3. Save the push address of that monitor in a file that only root reads:
    `install -m 600 /dev/null /etc/homelab-disk-alert && nano /etc/homelab-disk-alert`
 4. Run `disk-alert.sh`, which prints `up` and the health of each disk, and `disk-alert.sh test`, which sends a made-up
@@ -163,15 +211,13 @@ Uptime Kuma can warn your phone when a disk turns red, or stops answering, even 
 
 ### Backups (optional)
 
-In `homelab-metrics.service`, tell `host-metrics.sh` where the backups are, after the disk path:
+The installer asks where the backups are, such as `/var/lib/vz/dump/*.zst` in Proxmox, and sends the date of the newest of
+those files. If the backup goes elsewhere, end your backup job with `touch /var/lib/last-backup` and use that path.
+Without the installer, put it after the disk path in `homelab-metrics.service`, as in
+`host-metrics.sh / "/var/lib/vz/dump/*.zst"`, run `systemctl daemon-reload` and point **Homelab Backups** to the same JSON
+files.
 
-```text
-host-metrics.sh / "/var/lib/vz/dump/*.zst"
-```
-
-Then run `systemctl daemon-reload`. From then on it also sends the date of the newest of those files. If the backup goes
-elsewhere, end your backup job with `touch /var/lib/last-backup` and use that path. In **Homelab Backups**, point to the
-same JSON files and choose after how many days a backup is late. A late backup only takes over the panel if you turn
+In **Homelab Backups**, choose after how many days a backup is late. A late backup only takes over the panel if you turn
 that on there.
 
 ### Anomaly (optional)
@@ -196,6 +242,9 @@ The history is kept in memory, so "above its last hour" needs 20 minutes of data
 
 The DeskDot studio has no login. By default it only opens on the DeskDot machine itself. With `lan_studio = true` in
 `deskdot.toml`, anyone on your network can open it, so do that only on a network you trust.
+
+The key of each server can only write its own small file on the DeskDot machine, as the user `homelab-screens`, which has
+no password and exists only for that. The installer never reads the file where DeskDot keeps your keys.
 
 ## Your own screen
 
