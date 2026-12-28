@@ -5,7 +5,8 @@
   clock.py     Homelab Clock, Homelab Weather
   apps.py      Homelab Downloads, Homelab Watching, Homelab New Media, Homelab AdGuard
 
-They build on base.py (how a screen reads its data), draw.py, texts.py, rules.py and providers.py.
+They build on base.py (how a screen reads its data), draw.py, texts.py, rules.py and providers.py. check.py says what is
+wrong, for `install.sh check`.
 """
 
 from deskdot import providers as deskdot_providers

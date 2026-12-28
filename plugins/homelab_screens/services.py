@@ -13,6 +13,7 @@ from deskdot.gfx.font import measure
 
 from .base import HOLD, MAIN_LANGUAGE, AlertApp, KumaApp, KumaSettings, secret
 from .draw import AMBER, BLUE, GREEN, GREY, RED, WHITE, heading, large, short_wait, speed_text
+from .check import report
 from .rules import DOWN, MAINTENANCE, PENDING, SPEED_STALE, UP
 
 
@@ -65,6 +66,12 @@ class HomelabStatus(AlertApp, KumaApp):
     def status(self) -> dict[str, Any]:
         new = self.new_version()
         return {**super().status(), **({"new version": f"{new}, see To update in the README"} if new else {})}
+
+    async def action(self, name: str, payload: dict[str, Any]) -> Any:
+        """`check` tells what is right and wrong in all the Homelab screens, for the installer."""
+        if name != "check":
+            return await super().action(name, payload)
+        return await report(self.ctx._engine, "pt" if payload.get("lang") == "pt" else "en")
 
     def down(self) -> list[dict[str, Any]]:
         return [m for m in self.monitors() or [] if m["status"] == DOWN]

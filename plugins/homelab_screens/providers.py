@@ -388,8 +388,8 @@ def newer(tag: Any) -> str:
     return ".".join(map(str, version)) if version > tuple(map(int, __version__.split("."))) else ""
 
 
-class ReleaseProvider(Provider[str]):
-    """The newest version of these screens, or "". It asks GitHub once a day, and only if the screen wants to know."""
+class ReleaseProvider(Provider[str | None]):
+    """The newest version of these screens, "" for this one. It asks GitHub once a day, if the screen wants to know."""
 
     name = "homelab_release"
     interval = HOUR  # how often it looks at the clock
@@ -404,8 +404,8 @@ class ReleaseProvider(Provider[str]):
             self.refresh()
         self.wanted = wanted
 
-    async def fetch(self) -> str:
-        known = self.value or ""
+    async def fetch(self) -> str | None:
+        known = self.value  # None until GitHub answers
         if not self.wanted or time.time() < self.next:
             return known
         self.next = time.time() + HOUR

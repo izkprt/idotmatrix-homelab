@@ -50,7 +50,7 @@ case $verb in
     cd "$BOX/app"
     exec setsid ./deskdot serve --config deskdot.toml > "$BOX/log" 2>&1 < /dev/null &
     echo $! > "$BOX/pid" ;;
-  is-active) [ ! -f "$BOX/no-ssh" ] ;;
+  is-active) case $unit in *.timer) [ ! -f "$BOX/no-timer" ] ;; *) [ ! -f "$BOX/no-ssh" ] ;; esac ;;
   is-enabled) false ;;
 esac
 """
@@ -125,6 +125,8 @@ class Box:
         script = (ROOT / "install.sh").read_text()
         for real in ("/etc/", "/usr/local/lib/", "/var/lib/"):
             script = re.sub(rf"(?<![\w}}]){real}", f"{self.root}{real}", script)
+        path = self.root / "copy/plugins/homelab_screens/check.py"
+        path.write_text(path.read_text().replace('"/var/lib/', f'"{self.root}/var/lib/'))
         self.write("copy/install.sh", script)
         self.write("alone/install.sh", script)
         self.write("copy/scripts/host-metrics.sh", 'echo "{\\"cpu\\":1,\\"disk\\":\\"$1\\",\\"backup\\":\\"$2\\"}"\n')
@@ -537,6 +539,117 @@ exec {real} "$@"''',
         self.assertEqual((now["status"]["slug"], now["internet"]["monitor"]), ("default", "Fibre"))
 
 
+class Check(Install):
+    """It says what is wrong, and shows nothing that cannot go to a bug report."""
+
+    SECRET = "s3cret"
+    NUMBERS = '{"cpu":12,"ram":40,"disk":55,"temp":null,"backup":1700000000,"disks":[{"type":"HD","ok":true}]}'
+
+    def right(self, box):
+        said = self.worked(box.install("check"))
+        self.assertNotIn("!", said)
+        self.assertIn("All is well", said)
+        return said
+
+    def wrong(self, box, *told, **answers):
+        said = self.failed(box.install("check", **answers))
+        lines = [line for line in said.splitlines() if line.startswith("! ")]
+        self.assertEqual(len(lines), len(told), said)
+        for line, words in zip(lines, told, strict=True):
+            self.assertIn(words, line)
+        for private in (self.SECRET, "127.0.0.1", "10.0.0.7", "panel.lan", "http"):
+            self.assertNotIn(private, said)
+
+    def test_on_the_deskdot_machine(self):
+        box, kuma = Box(self), self.kuma()
+        self.assertIn("installed nothing", self.failed(box.install("check", lang="en")))
+        box.with_deskdot(self)
+        self.wrong(box, "from before v1.6.0", lang="en")
+        self.worked(box.install(lang="en", kuma=f"{kuma}/status/home"))
+        box.api("apps/homelab_status/settings", {"updates": False})  # the tests ask nothing to GitHub
+        before = (box.screens(), box.files("etc") + box.files("var") + box.files("app/plugins"), box.read("pid"))
+        said = self.right(box)
+        self.assertRegex(said, r"Screens v\S+, DeskDot \S+, simulated panel\n  Uptime Kuma: ok, 2 monitors\n")
+        self.assertIn("No problem in: Clock, Status, Internet", said)
+        self.assertEqual(
+            (box.screens(), box.files("etc") + box.files("var") + box.files("app/plugins"), box.read("pid")), before
+        )
+
+        # a server that was only allowed, then sends, and then stops
+        self.worked(box.install("allow", "nas", "ssh-ed25519 " + "A" * 68))
+        self.wrong(box, "NAS", "Server nas: allowed, but it has not sent anything yet")
+        file = box.write("var/lib/homelab-screens/numbers/nas.json", self.NUMBERS)
+        self.assertIn("Server NAS: ok, ", self.right(box))
+        os.utime(file, (time.time() - 7200,) * 2)
+        self.wrong(box, "Server NAS: it stopped sending 2 h ago")
+        box.write("no-ssh")
+        self.wrong(box, "Server NAS", "SSH is off here")
+        (box.root / "no-ssh").unlink()
+        os.utime(file)
+
+        # a service that refuses the key, or is not there
+        box.api("apps/homelab_downloads/settings", {"url": f"http://{kuma}/missing", "key": self.SECRET})
+        self.wrong(box, "Downloads - not found (error 404)")
+        box.api("apps/homelab_downloads/settings", {"url": f"http://me:{self.SECRET}@127.0.0.1:9", "key": self.SECRET})
+        self.wrong(box, "Downloads - não consegui conectar", lang="pt")
+        box.api("apps/homelab_downloads/settings", {"url": "http://127.0.0.1:9", "key": ""})
+        self.wrong(box, "Downloads - set the address and the API key")
+        box.api("apps/homelab_status/settings", {"url": f"http://{kuma}", "slug": "missing"})
+        self.wrong(box, "Downloads", "Status - Uptime Kuma: not found (error 404)")
+
+        box.stop_deskdot()
+        self.wrong(box, "DeskDot does not answer. See: journalctl -u deskdot")
+        box.put_screens(self, "v1.5.1")
+        box.start_deskdot()
+        self.wrong(box, "from before v1.6.0")
+
+    def test_on_a_server(self):
+        panel = Box(self).with_deskdot(self)
+        self.worked(panel.install(lang="en"))
+        box = Box(self, panel)
+        box.write("copy/scripts/host-metrics.sh", f"echo '{self.NUMBERS}'\n")
+        name, key = re.search(
+            r"allow (\S+) '([^']+)'", self.failed(box.install("server", lang="en", panel="panel"))
+        ).groups()
+        self.wrong(box, "do not arrive at the DeskDot machine: homelab-screens@***: Permission denied")
+        self.worked(panel.install("allow", name, key))
+        self.worked(box.install("server"))
+        said = self.right(box)
+        self.assertIn("CPU 12%, RAM 40%, disk 55%, temperature --\n  Last backup: 2023-11-1", said)
+        self.assertIn("The numbers arrive", said)
+
+        box.write("no-timer")
+        self.wrong(box, "systemctl enable --now homelab-screens.timer")
+        (box.root / "no-timer").unlink()
+        conf = box.read("etc/homelab-screens/server.conf")
+        box.write("etc/homelab-screens/server.conf", conf.replace("BACKUPS=", "BACKUPS=/dump/*.zst"))
+        box.write("usr/local/lib/homelab-screens/host-metrics.sh", '#!/bin/sh\necho \'{"cpu":1,"backup":null}\'\n')
+        self.wrong(box, "No backup file in /dump/*.zst")
+        box.write("etc/homelab-screens/server.conf", re.sub("VERSION=.*", "VERSION=v1.5.0", conf))
+        self.assertIn("run this script with: server", self.right(box))
+        for said in ("ssh: connect to host panel.lan port 22: No route", "Connection closed by 10.0.0.7 port 22",
+                     "Connection closed by fe80::1:2 port 22"):  # fmt: skip
+            box.tool("ssh", f'echo "{said}" >&2; exit 255')
+            box.write("etc/homelab-screens/server.conf", conf.replace("PANEL=panel", "PANEL=panel.lan"))
+            self.wrong(box, "***")
+
+    def test_both_in_the_same_machine(self):
+        box = Box(self).with_deskdot(self)
+        self.worked(box.install(lang="pt"))
+        box.write("copy/scripts/host-metrics.sh", f"echo '{self.NUMBERS}'\n")
+        self.worked(box.install("server"))
+        box.api("apps/homelab_status/settings", {"updates": False})
+        said = self.worked(box.install("check"))
+        for words in (
+            "Telas v",
+            "Servidor PVE: ok, há",
+            "Servidor pve, com os scripts",
+            "Os números chegam",
+            "Tudo certo",
+        ):
+            self.assertIn(words, said)
+
+
 class OnAServer(Install):
     def allow_line(self, said):
         """The name and the key in the line to paste."""
@@ -741,7 +854,8 @@ class SshOnThePanel(Install):
         panel.write("sshd", "port 22\nallowusers me\n")
         said = self.worked(panel.install("allow", "pve", key))
         self.assertIn("SSH is off", said)
-        self.assertIn("Add homelab-screens to: allowusers me", said)
+        self.assertIn("Add homelab-screens to: allowusers", said)
+        self.assertNotIn("me\n", said.split("allowusers")[1])
 
 
 if __name__ == "__main__":

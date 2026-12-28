@@ -33,6 +33,42 @@ CONDITIONS_PT = {
     "SHOWER": "PANCADA", "STORM": "RAIOS",
 }  # fmt: skip
 
+# what a screen says in the studio when something is missing, for `install.sh check`
+REASONS_PT = {
+    "set the Uptime Kuma address": "preencha o endereço do Uptime Kuma",
+    "the Uptime Kuma status page has no monitors": "a página de status do Uptime Kuma não tem monitores",
+    "the Uptime Kuma status page has no monitor named": "a página de status do Uptime Kuma não tem o monitor",
+    "set the address and the API key": "preencha o endereço e a chave de API",
+    "set the address, the user and the password": "preencha o endereço, o usuário e a senha",
+    "the API key was refused": "a chave de API foi recusada",
+    "the user or the password was refused": "o usuário ou a senha foram recusados",
+    "it now needs an API token (error": "agora precisa de um token de API (erro",
+    "access refused (error": "acesso recusado (erro",
+    "not found (error": "não encontrado (erro",
+    "it answered with error": "respondeu com o erro",
+    "it did not answer in time": "não respondeu a tempo",
+    "the address is not valid, it must start with http:// or https://": "o endereço não é válido, precisa começar com "
+    "http:// ou https://",
+    "could not connect": "não consegui conectar",
+    "the answer is not what was expected, check the address": "a resposta não é a esperada, confira o endereço",
+    "no result in the last 26 hours": "nenhum resultado nas últimas 26 horas",
+    "it sends no disks, see Disk health in the README": "não envia os discos, veja Saúde dos discos no README",
+    "it does not say when the last backup was, see Backups in the README": "não diz quando foi o último backup, veja "
+    "Backups no README",
+    "does not exist": "não existe",
+    "the file has no numbers": "o arquivo não tem números",
+    "DeskDot is not allowed to read the file": "o DeskDot não tem permissão para ler o arquivo",
+    "the file is not JSON": "o arquivo não é JSON",
+    "no data yet": "ainda sem dados",
+    " days": " dias",
+}
+
+
+def in_portuguese(line: str) -> str:
+    for english, portuguese in REASONS_PT.items():
+        line = line.replace(english, portuguese)
+    return line
+
 
 def short_names(names: list[str], room: int) -> list[str]:
     """Cut to fit. The last letter stays if it is a number, or if two would look the same: PVE1 becomes PV1."""

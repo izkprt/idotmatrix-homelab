@@ -85,7 +85,7 @@ class Installer(unittest.TestCase):
     def test_commands_in_the_guides(self):
         script = text("install.sh")
         known = set(re.findall(r"^    (\w+)\) \w+", script.split("\nmain() {")[1], re.M))
-        self.assertEqual(known, {"server", "undo", "allow", "remove"})
+        self.assertEqual(known, {"server", "check", "undo", "allow", "remove"})
         for guide in GUIDES[:2]:
             used = set(re.findall(r"install\.sh \| sudo sh -s (\w+)|\| sudo sh -s (\w+)", text(guide)))
             self.assertEqual({a or b for a, b in used}, {"server", "remove"}, guide)

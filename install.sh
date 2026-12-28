@@ -3,6 +3,7 @@
 #
 #   install.sh                on the DeskDot machine: installs the screens, or updates them
 #   install.sh server         on each server: sends its numbers to the DeskDot machine every 30 seconds
+#   install.sh check          on any of them: says what is right and what is wrong, and changes nothing
 #   install.sh undo           on the DeskDot machine: back to the screens before the last update
 #   install.sh allow NAME KEY on the DeskDot machine: the line that `server` shows
 #   install.sh remove [NAME]  takes away what this installed here, or only one server on the DeskDot machine
@@ -126,10 +127,10 @@ from urllib.request import Request, urlopen
 api, what, *args = sys.argv[1:]
 
 
-def call(path, data=None):
+def call(path, data=None, method="PATCH", timeout=10):
     body = None if data is None else json.dumps(data).encode()
-    request = Request(api + path, body, {"Content-Type": "application/json"}, method="PATCH" if body else "GET")
-    return json.load(urlopen(request, timeout=10))
+    request = Request(api + path, body, {"Content-Type": "application/json"}, method=method if body else "GET")
+    return json.load(urlopen(request, timeout=timeout))
 
 
 def change(app, **settings):
@@ -227,12 +228,17 @@ try:
             if not now[app]["url"]:
                 watch = {"monitor": monitor} if monitor and "monitor" in now[app] else {}
                 change(app, url=url, slug=slug, **watch)
+    elif what == "check":
+        said = call("/apps/homelab_status/actions/check", {"lang": args[0]}, "POST", 60)["result"]
+        print(*said["lines"], sep="\n")
+        sys.exit(3 if said["wrong"] else 0)
     elif what == "point":
         point(*args)
     elif what == "forget":
         forget(*args)
 except (OSError, ValueError, KeyError, TypeError) as error:
-    sys.exit(f"  {error}" if what == "kuma" else 1)
+    unknown = getattr(error, "code", 0) in (400, 404)  # such as `check`, in screens that do not have it
+    sys.exit(f"  {error}" if what == "kuma" else 2 if unknown else 1)
 EOF
 }
 
@@ -410,19 +416,34 @@ allow_server() {
     say "Your screens already had other files. To show this one, use $FILE.json" \
       "Suas telas já tinham outros arquivos. Para mostrar este, use $FILE.json"
   fi
-  systemctl is-active -q ssh sshd ssh.socket sshd.socket ||
-    say "SSH is off here, and the numbers come through it. Install and turn on: openssh-server" \
-      "O SSH está desligado aqui, e os números chegam por ele. Instale e ligue: openssh-server"
+  ssh_accepts || :
+}
+
+ssh_accepts() { # the servers come in through SSH
+  GOOD=0
+  systemctl is-active -q ssh sshd ssh.socket sshd.socket || {
+    GOOD=1
+    say "! SSH is off here, and the numbers come through it. Install and turn on: openssh-server" \
+      "! O SSH está desligado aqui, e os números chegam por ele. Instale e ligue: openssh-server"
+  }
   LIMITS=$(sshd -T 2> /dev/null | grep -iE '^(allowusers|allowgroups) ' || :)
   case $LIMITS in
     "" | *"$ACCOUNT"*) ;;
-    *) say "Your SSH only accepts some users. Add $ACCOUNT to: $LIMITS" \
-      "Seu SSH só aceita alguns usuários. Inclua $ACCOUNT em: $LIMITS" ;;
+    *)
+      GOOD=1
+      say "! Your SSH only accepts some users. Add $ACCOUNT to: ${LIMITS%% *}" \
+        "! Seu SSH só aceita alguns usuários. Inclua $ACCOUNT em: ${LIMITS%% *}"
+      ;;
   esac
+  return "$GOOD"
 }
 
 # ---------------------------------------------------------------- on a server
 valid_name() { printf '%s\n' "$1" | grep -qxE '[a-z0-9][a-z0-9-]{0,19}'; }
+
+OPTIONS="-T -i $CONF/key -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=5"
+# the first answer from that address is the one it trusts from now on
+OPTIONS="$OPTIONS -o UserKnownHostsFile=$CONF/known_hosts -o StrictHostKeyChecking=accept-new"
 
 send() {
   # shellcheck disable=SC2029,SC2086 # one word for each option
@@ -467,9 +488,6 @@ install_server() {
   # read at each run: a change here works right away
   printf 'LANGUAGE=%s\nVERSION=%s\nPANEL=%s\nNAME=%s\nDISK=%s\nBACKUPS=%s\n' \
     "$TONGUE" "$VERSION" "$PANEL" "$NAME" "$DISK" "$BACKUPS" > "$CONF/server.conf"
-  OPTIONS="-T -i $CONF/key -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=5"
-  # the first answer from that address is the one it trusts from now on
-  OPTIONS="$OPTIONS -o UserKnownHostsFile=$CONF/known_hosts -o StrictHostKeyChecking=accept-new"
   rm -f "$CONF/known_hosts"
 
   pair
@@ -559,6 +577,84 @@ AccuracySec=1
 [Install]
 WantedBy=timers.target
 EOF
+}
+
+# ---------------------------------------------------------------- checking, with nothing that a bug report cannot show
+check() {
+  WRONG='' HERE_IS=''
+  if [ -f "$CONF/panel.conf" ] || [ "$(of_service LoadState)" = loaded ]; then
+    HERE_IS=1
+    check_screens || WRONG=1
+  fi
+  if [ -f "$CONF/server.conf" ]; then
+    HERE_IS=1
+    check_server || WRONG=1
+  fi
+  [ -n "$HERE_IS" ] || die "This script installed nothing here." "Este script não instalou nada aqui."
+  [ -z "$WRONG" ] || die "The lines with ! need your attention." "As linhas com ! precisam da sua atenção."
+  say "All is well." "Tudo certo."
+}
+
+check_screens() {
+  GOOD_HERE=0 KEYS=$DATA/.ssh/authorized_keys
+  find_deskdot
+  api check "$TONGUE" || {
+    GOOD_HERE=$?
+    case $GOOD_HERE in
+      1) say "! DeskDot does not answer. See: journalctl -u $SERVICE" \
+        "! O DeskDot não responde. Veja: journalctl -u $SERVICE" ;;
+      2) say "! The screens are not here, or are from before v1.6.0. To install the new ones, run this script alone." \
+        "! As telas não estão aqui, ou são de antes da v1.6.0. Para instalar as novas, rode este script sozinho." ;;
+    esac
+  }
+  [ -s "$KEYS" ] || return "$GOOD_HERE"
+  # shellcheck disable=SC2013 # a name has no spaces
+  for NAME in $(sed -n 's/.* homelab-//p' "$KEYS"); do
+    [ -f "$DATA/numbers/$NAME.json" ] || {
+      GOOD_HERE=1
+      say "! Server $NAME: allowed, but it has not sent anything yet" \
+        "! Servidor $NAME: autorizado, mas ainda não enviou nada"
+    }
+  done
+  ssh_accepts || GOOD_HERE=1
+  return "$GOOD_HERE"
+}
+
+field() { printf '%s\n' "$NUMBERS" | sed -n "s/.*\"$1\":\([0-9][0-9]*\).*/\1/p"; }
+
+check_server() {
+  GOOD_HERE=0
+  PANEL=$(saved PANEL server) NAME=$(saved NAME server) DISK=$(saved DISK server) BACKUPS=$(saved BACKUPS server)
+  SCRIPTS=$(saved VERSION server)
+  say "Server $NAME, with the scripts of $SCRIPTS" "Servidor $NAME, com os scripts da $SCRIPTS"
+  [ "$SCRIPTS" = "$VERSION" ] ||
+    say "  To update them to $VERSION, run this script with: server" "  Para passar para a $VERSION, rode este script com: server"
+  NUMBERS=$("$LIB/host-metrics.sh" "$DISK" "$BACKUPS" || :)
+  CPU=$(field cpu) RAM=$(field ram) USED=$(field disk) HOT=$(field temp) LAST=$(field backup)
+  say "  CPU ${CPU:---}%, RAM ${RAM:---}%, disk ${USED:---}%, temperature ${HOT:---}" \
+    "  CPU ${CPU:---}%, RAM ${RAM:---}%, disco ${USED:---}%, temperatura ${HOT:---}"
+  if [ -n "$LAST" ]; then
+    LAST=$(date -d "@$LAST" '+%Y-%m-%d %H:%M')
+    say "  Last backup: $LAST" "  Último backup: $LAST"
+  elif [ -n "$BACKUPS" ]; then
+    GOOD_HERE=1
+    say "! No backup file in $BACKUPS" "! Nenhum arquivo de backup em $BACKUPS"
+  fi
+  # shellcheck disable=SC2029,SC2086 # one word for each option
+  if WHY=$(printf '%s\n' "$NUMBERS" | ssh $OPTIONS "$ACCOUNT@$PANEL" 2>&1); then
+    say "  The numbers arrive at the DeskDot machine." "  Os números chegam na máquina do DeskDot."
+  else
+    GOOD_HERE=1
+    WHY=$(printf '%s\n' "$WHY" | tail -n 1 | sed -E -e "s/\b$PANEL\b/***/g" -e 's/[0-9]{1,3}(\.[0-9]{1,3}){3}/***/g' \
+      -e 's/([0-9A-Fa-f]{0,4}:){2,}[0-9A-Fa-f]*/***/g')
+    say "! The numbers do not arrive at the DeskDot machine: $WHY" "! Os números não chegam na máquina do DeskDot: $WHY"
+  fi
+  systemctl is-active -q homelab-screens.timer || {
+    GOOD_HERE=1
+    say "! It does not send on its own. To turn it on: systemctl enable --now homelab-screens.timer" \
+      "! Ele não envia sozinho. Para ligar: systemctl enable --now homelab-screens.timer"
+  }
+  return "$GOOD_HERE"
 }
 
 # ---------------------------------------------------------------- taking it away
@@ -654,11 +750,12 @@ main() {
   case ${1:-} in
     "") install_screens ;;
     server) install_server ;;
+    check) check ;;
     undo) undo ;;
     allow) allow_server "${2:-}" "${3:-}" ;;
     remove) remove "${2:-}" ;;
-    *) die "Use: install.sh [server | undo | allow NAME KEY | remove [NAME]]" \
-      "Use: install.sh [server | undo | allow NOME CHAVE | remove [NOME]]" ;;
+    *) die "Use: install.sh [server | check | undo | allow NAME KEY | remove [NAME]]" \
+      "Use: install.sh [server | check | undo | allow NOME CHAVE | remove [NOME]]" ;;
   esac
 }
 
