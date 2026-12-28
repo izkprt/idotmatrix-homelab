@@ -56,6 +56,11 @@ def short_age(seconds: float) -> str:
     return f"{hours}H" if hours < 48 else f"{min(hours // 24, 999)}D"
 
 
+def short_wait(seconds: float) -> str:
+    """12 MIN, then like short_age."""
+    return f"{max(0, int(seconds // 60))} MIN" if seconds < 3600 else short_age(seconds)
+
+
 def short_speed(bps: float) -> str:
     for unit, k in (("G", 1e9), ("M", 1e6), ("K", 1e3)):
         if bps >= k:

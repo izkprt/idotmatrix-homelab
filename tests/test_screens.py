@@ -38,7 +38,9 @@ from scenes import (
     UP,
     WORSE_DISKS,
     Screen,
+    certificates,
     disk,
+    down_for,
     draw,
     failing,
     jellyfin,
@@ -250,6 +252,40 @@ class Playlist(unittest.TestCase):
         )
         for app in ("homelab_status", "homelab_disks", "homelab_backups"):
             self.assertFalse(Screen(app, takeover=False).ask("watches_focus"))
+
+
+class Status(unittest.TestCase):
+    def monitor(self, s):
+        [m] = s.ask("monitors")
+        return round((s.at - m["since"]) / 60), m["exact"]
+
+    def test_a_long_outage_keeps_its_start(self):
+        s = Screen("homelab_status", web=down_for(50), **KUMA)
+        self.assertEqual(self.monitor(s), (50, True))
+        # hours later Kuma's list has only the outage: the start seen before is the right one
+        s.later(300 * 60)
+        for answer in s.web.values():
+            for beats in answer.get("heartbeatList", {}).values():
+                beats[:] = [{"status": DOWN, "time": "2027-01-15 12:00:00"}]
+        s.later(60)
+        self.assertEqual(self.monitor(s), (351, True))
+        # DeskDot started in the middle of it: at least this long
+        s = Screen("homelab_status", web=down_for(300), **KUMA)
+        self.assertEqual(self.monitor(s), (99, False))
+        s.later(3600)
+        self.assertEqual(self.monitor(s), (159, False))
+
+    def test_certificates(self):
+        def same(a, b, t=0.0, **setup):
+            a, b = (Screen("homelab_status", web=web, **KUMA, **setup).draw(t).px for web in (a, b))
+            return (a == b).all()
+
+        fine = certificates(60, 90)
+        self.assertTrue(same(certificates(8, ""), fine))
+        self.assertFalse(same(certificates(7, ""), fine))
+        self.assertTrue(same(certificates(7, 0), fine, cert_days=0))
+        self.assertTrue(same(certificates(9, 3), certificates(3, 60)), "the first to end comes first")
+        self.assertFalse(Screen("homelab_status", web=certificates(1), **KUMA).ask("wants_focus"))
 
 
 class Settings(unittest.TestCase):

@@ -11,7 +11,7 @@ TEXT = {
         "ok": "ALL OK", "warn": "CHECK", "down": "DOWN", "many": "DOWN", "failed": "FAIL", "gone": "LOST",
         "never": "NONE", "idle": "IDLE", "nothing": "NOTHING", "movie": "MOVIE", "episodes": "{} EP", "ago": "{} AGO",
         "nodata": "NO DATA", "setup": "SET URL", "missing": "NOT FND", "key": "SET KEY", "badkey": "BAD KEY",
-        "badlogin": "LOGIN X",
+        "badlogin": "LOGIN X", "maint": "MAINT",
     },
     "pt": {
         "services": "SERVIDOR", "net": "INTERNET", "downloads": "BAIXANDO", "watching": "VENDO", "library": "NOVO",
@@ -19,7 +19,7 @@ TEXT = {
         "ok": "TUDO OK", "warn": "ATENCAO", "down": "CAIU", "many": "FORA", "failed": "ERRO", "gone": "FORA",
         "never": "NADA", "idle": "NADA", "nothing": "NADA", "movie": "FILME", "episodes": "{} EP", "ago": "HA {}",
         "nodata": "S/ DADO", "setup": "POR URL", "missing": "NAO TEM", "key": "S/ CHAVE", "badkey": "CHAVE X",
-        "badlogin": "SENHA X",
+        "badlogin": "SENHA X", "maint": "MANUT",
     },
 }  # fmt: skip
 

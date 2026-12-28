@@ -8,18 +8,25 @@ from typing import Any
 from pydantic import Field
 
 from deskdot.engine import register
-from deskdot.gfx import Frame, scale
+from deskdot.gfx import Frame, draw_marquee, scale
 from deskdot.gfx.font import measure
 
 from .base import HOLD, MAIN_LANGUAGE, AlertApp, KumaApp, KumaSettings
-from .draw import AMBER, BLUE, GREEN, RED, WHITE, heading, large, speed_text
-from .rules import DOWN, PENDING, SPEED_STALE, UP
+from .draw import AMBER, BLUE, GREEN, GREY, RED, WHITE, heading, large, short_wait, speed_text
+from .rules import DOWN, MAINTENANCE, PENDING, SPEED_STALE, UP
 
 
 class StatusSettings(KumaSettings):
     lang: str = MAIN_LANGUAGE
     takeover: bool = Field(True, title="Take over the panel on an outage")
     hold: int = HOLD
+    cert_days: int = Field(
+        7,
+        ge=0,
+        le=90,
+        title="Warn about certificates (days before)",
+        description="0 = never. Needs Show Certificate Expiry in the Kuma status page",
+    )
 
 
 class InternetSettings(KumaSettings):
@@ -54,17 +61,36 @@ class HomelabStatus(AlertApp, KumaApp):
             self.no_data(f)
             return
         large(f, 9, f"{sum(m['status'] == UP for m in ms)}/{len(ms)}", WHITE)
-        waiting = any(m["status"] == PENDING for m in ms)
-        self.message(f, "warn" if waiting else "ok", AMBER if waiting else GREEN, y=19)
+        self._summary(f, t, ms)
         self.dots(f, ms)
+
+    def _summary(self, f: Frame, t: float, ms: list[dict[str, Any]]) -> None:
+        """One line: the first of these that is true."""
+        found = {m["status"] for m in ms}
+        certs = [m for m in ms if m["cert"] is not None and m["cert"] <= self.settings.cert_days]
+        if PENDING in found:
+            self.message(f, "warn", AMBER, y=19)
+        elif certs and self.settings.cert_days:
+            m = sorted(certs, key=lambda m: m["cert"])[int(t // 8) % len(certs)]
+            if t % 8 < 3:
+                f.text_center(19, f"CERT {m['cert']}D", AMBER)
+            else:
+                draw_marquee(f, m["name"], t % 8 - 3, 1, 19, 30, AMBER, speed=8.0)
+        elif MAINTENANCE in found:
+            self.message(f, "maint", BLUE, y=19)
+        else:
+            self.message(f, "ok", GREEN, y=19)
 
     def _alert(self, f: Frame, t: float, bad: list[dict[str, Any]]) -> None:
         f.rect(0, 0, 32, 32, RED if int(t * 2) % 2 == 0 else scale(RED, 0.4), fill=False)
         large(f, 5, self.tr["down"] if len(bad) == 1 else f"{len(bad)} {self.tr['many']}", RED, room=28)
-        name = bad[int(t // 8) % len(bad)]["name"]
+        m = bad[int(t // 8) % len(bad)]
+        name = m["name"]
         w = measure(name)
         x = (32 - w) // 2 if w <= 28 else 30 - int((t % 8) * 8) % (w + 30)
-        f.text(x, 18, name, WHITE, clip=(2, 14, 29, 28))
+        f.text(x, 17, name, WHITE, clip=(2, 14, 29, 28))
+        if m["since"]:
+            f.text_center(24, ("" if m["exact"] else ">") + short_wait(time.time() - m["since"]), GREY)
 
 
 @register

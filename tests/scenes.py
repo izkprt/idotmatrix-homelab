@@ -40,6 +40,31 @@ def kuma(*monitors):
     }
 
 
+def down_for(*minutes, name="Photos", up_before=True):
+    """Kuma with services that went down so many minutes ago, checked every minute."""
+    web = kuma(*((f"{name} {i}" if i else name, DOWN) for i in range(len(minutes))))
+    for i, n in enumerate(minutes):
+        web["http://kuma/api/status-page/heartbeat/default"]["heartbeatList"][str(i)] = [
+            {
+                "status": DOWN if ago <= n else UP,
+                "ping": None,
+                "time": time.strftime("%Y-%m-%d %H:%M:%S.123", time.gmtime(NOW - ago * 60)),
+            }
+            for ago in reversed(range(n + 1 + up_before))
+        ][-100:]
+    return web
+
+
+def certificates(*days, **more):
+    """Kuma with services whose certificates end in so many days. It says "" for the ones without a certificate."""
+    web = kuma(*((f"Photos {i}", more.get("status", UP)) for i in range(len(days))))
+    for m, left in zip(
+        web["http://kuma/api/status-page/default"]["publicGroupList"][0]["monitorList"], days, strict=True
+    ):
+        m.update(certExpiryDaysRemaining=left, validCert=left != "")
+    return web
+
+
 def speedtest(down, up, hours_old=1.0):
     at = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(NOW - hours_old * 3600))
     return {"http://speed/api/speedtest/latest": {"data": {"download": down, "upload": up, "created_at": at}}}
@@ -213,6 +238,12 @@ SCENES = {
     "status, 120 services": (0, "homelab_status", dict(web=kuma(*((f"S{i}", UP) for i in range(120))), **KUMA)),
     "status, one down": (0.5, "homelab_status", dict(web=kuma(("A", UP), ("Photos", DOWN)), **KUMA)),
     "status, two down": (10.75, "homelab_status", dict(web=kuma(("Photos", DOWN), ("Router at home", DOWN)), **KUMA)),
+    "status, just down": (0, "homelab_status", dict(web=down_for(0), **KUMA)),
+    "status, down for a while": (0, "homelab_status", dict(web=down_for(59), **KUMA)),
+    "status, down for long": (0, "homelab_status", dict(web=down_for(300), **KUMA)),
+    "status, maintenance": (0, "homelab_status", dict(web=kuma(("A", UP), ("B", MAINTENANCE)), **KUMA)),
+    "status, certificate": (0, "homelab_status", dict(web=certificates(60, 5, ""), **KUMA)),
+    "status, whose certificate": (3, "homelab_status", dict(web=certificates(60, 5, ""), **KUMA)),
     "status, no address": (0, "homelab_status", {}),
     "status, Kuma fails": (0, "homelab_status", dict(web=failing(ALL_UP, TIMEOUT), **KUMA)),
     "status, old data": (0, "homelab_status", dict(web=ALL_UP, silent=121, **KUMA)),
@@ -290,8 +321,8 @@ SCENES = {
 SHOWN = (
     "clock", "status", "internet, speed", "hosts", "host", "disks",
     "backups", "weather", "downloads", "watching", "new media", "adguard",
-    "anomaly, slow internet", "anomaly, hot", "disks, new defects", "backups, late and none", "status, one down",
-    "status, two down",
+    "anomaly, slow internet", "anomaly, hot", "disks, new defects", "backups, late and none",
+    "status, down for a while", "status, certificate",
 )  # fmt: skip
 LANGUAGES = {"en": "screens.png", "pt": "screens.pt-BR.png"}
 SHEET = ROOT / "tests" / "screens.png"

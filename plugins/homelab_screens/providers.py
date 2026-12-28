@@ -7,19 +7,36 @@ import json
 import time
 from base64 import b64encode
 from collections import deque
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
 from deskdot.providers.base import Provider
 
-from .rules import PENDING, STALE_AFTER
+from .rules import DOWN, PENDING, STALE_AFTER
 from .texts import plain
 
 
+def timestamp(text: Any) -> float | None:
+    """A date in a JSON answer; without a time zone it is UTC."""
+    try:
+        at = datetime.fromisoformat(text)
+    except (TypeError, ValueError):
+        return None
+    return (at if at.tzinfo else at.replace(tzinfo=UTC)).timestamp()
+
+
+def down_since(beats: list[dict[str, Any]]) -> tuple[float | None, bool]:
+    """When the outage started, and whether that is exact: Kuma only sends the last 50 or 100 checks."""
+    start = len(beats)
+    while start and beats[start - 1]["status"] == DOWN:
+        start -= 1
+    return (timestamp(beats[start].get("time")) if start < len(beats) else None), start > 0
+
+
 def parse_kuma(page: dict[str, Any], beats: dict[str, Any]) -> list[dict[str, Any]]:
-    """Status page + heartbeat JSON -> [{name, status, ping, history}] in page order."""
+    """Status page + heartbeat JSON -> [{id, name, status, ping, history, since, exact, cert}] in page order."""
     lists = beats.get("heartbeatList") or {}
     out: list[dict[str, Any]] = []
     seen: set[Any] = set()
@@ -29,12 +46,18 @@ def parse_kuma(page: dict[str, Any], beats: dict[str, Any]) -> list[dict[str, An
                 continue
             seen.add(m["id"])
             hb = lists.get(str(m["id"])) or []
+            since, exact = down_since(hb)
+            cert = m.get("certExpiryDaysRemaining")  # only when the status page shows it; "" when there is none
             out.append(
                 {
+                    "id": m["id"],
                     "name": plain(m["name"]),
                     "status": hb[-1]["status"] if hb else PENDING,
                     "ping": hb[-1].get("ping") if hb else None,
                     "history": [b["ping"] for b in hb[-60:] if b.get("ping") is not None],
+                    "since": since,
+                    "exact": exact,
+                    "cert": cert if isinstance(cert, int) else None,  # days left
                 }
             )
     return out
@@ -69,8 +92,14 @@ class KumaProvider(Provider[dict[tuple[str, str], list[dict[str, Any]]]]):
             r.raise_for_status()
             return r.json()
 
-        slug = quote(slug, safe="")
-        return parse_kuma(*await asyncio.gather(get(slug), get(f"heartbeat/{slug}")))
+        page = quote(slug, safe="")
+        found = parse_kuma(*await asyncio.gather(get(page), get(f"heartbeat/{page}")))
+        before = {m["id"]: m for m in (self.value or {}).get((url, slug), [])}
+        for m in found:  # an outage longer than Kuma's list: keep the start seen before
+            old = before.get(m["id"])
+            if m["since"] and not m["exact"] and old and old["since"]:
+                m["since"], m["exact"] = old["since"], old["exact"]
+        return found
 
     async def fetch(self) -> dict[tuple[str, str], list[dict[str, Any]]]:
         value = dict(self.value or {})

@@ -71,6 +71,32 @@ class PingRules(unittest.TestCase):
             self.assertIsNone(rules.ping_anomaly(h))
 
 
+class KumaRules(unittest.TestCase):
+    def parse(self, *beats, **monitor):
+        page = {"publicGroupList": [{"monitorList": [{"id": 7, "name": "A", **monitor}]}]}
+        [m] = providers.parse_kuma(page, {"heartbeatList": {"7": [{"status": s, "time": at} for s, at in beats]}})
+        return m
+
+    def test_when_an_outage_started(self):
+        first, second = "1970-01-01 01:00:00.000", "1970-01-01 02:00:00"
+        for beats, since, exact in (
+            ([(1, first), (0, second)], 7200, True),
+            ([(0, first), (1, first), (0, second), (0, "later")], 7200, True),
+            ([(0, first), (0, second)], 3600, False),
+            ([(1, first), (0, "1970-01-01T02:00:00+01:00")], 3600, True),
+            ([(1, first), (0, None)], None, True),
+            ([(1, first)], None, True),
+            ([], None, False),
+        ):
+            m = self.parse(*beats)
+            self.assertEqual((m["since"], m["exact"]), (since, exact), beats)
+
+    def test_days_left_of_a_certificate(self):
+        self.assertEqual(self.parse(certExpiryDaysRemaining=5, validCert=True)["cert"], 5)
+        self.assertIsNone(self.parse(certExpiryDaysRemaining="", validCert=False)["cert"])
+        self.assertIsNone(self.parse()["cert"])
+
+
 class SpeedRules(unittest.TestCase):
     GOOD = {"download": 627.97, "upload": 434.1, "failed": False, "created_at": "2026-01-01T12:00:01.000000-03:00"}
 
