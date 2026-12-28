@@ -11,7 +11,7 @@ DISK=$(df -P "${1:-/}" 2>/dev/null | awk 'NR==2{print int($5)}')
 TEMP=null
 for h in /sys/class/hwmon/hwmon*; do
   case "$(cat "$h/name" 2>/dev/null)" in
-    coretemp|k10temp|zenpower) TEMP=$(awk '{print int($1/1000+.5)}' "$h/temp1_input"); break ;;
+    coretemp|k10temp|zenpower|cpu_thermal) TEMP=$(awk '{print int($1/1000+.5)}' "$h/temp1_input"); break ;;
   esac
 done
 DISKS=
