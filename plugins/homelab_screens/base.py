@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from typing import Any
+from typing import Any, ClassVar
 from weakref import WeakKeyDictionary
 
 from pydantic import Field
@@ -12,7 +12,7 @@ from deskdot.engine import App, AppSettings, Choice
 from deskdot.gfx import Frame
 
 from .draw import AMBER, BLUE, GREEN, GREY, RED, RGB, heading, in_words
-from .rules import DOWN, MAINTENANCE, PENDING, STALE_AFTER, TURN, UP, limits
+from .rules import DOWN, MAINTENANCE, PENDING, STALE_AFTER, TURN, UP, is_number, limits
 from .texts import TEXT, plain
 
 LANGUAGES = {"en": "English", "pt": "Portugues"}
@@ -157,7 +157,7 @@ class AlertApp(HomelabApp):
 
 
 class KumaApp(HomelabApp):
-    uses = ("homelab_kuma",)
+    uses: ClassVar[tuple[str, ...]] = ("homelab_kuma",)
     fps = 4.0
     needs_kuma = True  # False: the screen also works without it
 
@@ -204,7 +204,7 @@ class KumaApp(HomelabApp):
 
 
 class HostApp(HomelabApp):
-    uses = ("homelab_hostfile",)
+    uses: ClassVar[tuple[str, ...]] = ("homelab_hostfile",)
     fps = 1.0
 
     def hosts(self) -> list[tuple[str, str]]:
@@ -256,7 +256,7 @@ class HostApp(HomelabApp):
     def number(self, d: dict[str, Any], key: str) -> tuple[str, RGB]:
         """The text and its colour; `--` when the server does not send it."""
         v = d.get(key)
-        if not isinstance(v, (int, float)):
+        if not is_number(v):
             return "--", GREY
         warn, crit = limits(self.settings, key)
         return f"{v:.0f}", RED if v >= crit else AMBER if v >= warn else GREEN

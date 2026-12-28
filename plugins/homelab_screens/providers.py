@@ -16,7 +16,7 @@ import httpx
 
 from deskdot.providers.base import Provider
 
-from .rules import DOWN, PENDING, STALE_AFTER
+from .rules import DOWN, PENDING, STALE_AFTER, is_number, real_disks
 from .texts import plain
 
 
@@ -64,14 +64,15 @@ def parse_kuma(page: dict[str, Any], beats: dict[str, Any]) -> list[dict[str, An
             seen.add(m["id"])
             hb = lists.get(str(m["id"])) or []
             since, exact = down_since(hb)
+            last = hb[-1] if hb else {"status": PENDING}
             cert = m.get("certExpiryDaysRemaining")  # only when the status page shows it; "" when there is none
             out.append(
                 {
                     "id": m["id"],
                     "name": plain(m["name"]),
-                    "status": hb[-1]["status"] if hb else PENDING,
-                    "ping": hb[-1].get("ping") if hb else None,
-                    "history": [b["ping"] for b in hb[-60:] if b.get("ping") is not None],
+                    "status": last["status"] if isinstance(last["status"], int) else PENDING,
+                    "ping": last.get("ping") if is_number(last.get("ping")) else None,
+                    "history": [b["ping"] for b in hb[-60:] if is_number(b.get("ping"))],
                     "since": since,
                     "exact": exact,
                     "cert": cert if isinstance(cert, int) else None,  # days left
@@ -174,7 +175,9 @@ class HostProvider(SharedProvider):
         p = Path(path)
         try:
             d = json.loads(p.read_text())
-            return {**d, "_at": p.stat().st_mtime} if isinstance(d, dict) else "the file has no numbers"
+            if not isinstance(d, dict):
+                return "the file has no numbers"
+            return {**d, "disks": real_disks(d.get("disks")), "_at": p.stat().st_mtime}
         except FileNotFoundError:
             return f"{p.absolute()} does not exist"
         except OSError:

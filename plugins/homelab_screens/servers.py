@@ -13,7 +13,7 @@ from deskdot.gfx.font import measure
 
 from .base import HOLD, AlertApp, HomelabSettings, HostApp, HostsSettings, KumaApp, LimitSettings
 from .draw import AMBER, BLUE, GREEN, GREY, RED, TRACK, WHITE, heading, large, short_age
-from .rules import DAY, UP, Disk, disk_color, disk_health, host_anomalies, ping_anomaly
+from .rules import DAY, UP, Disk, disk_color, disk_health, host_anomalies, is_number, ping_anomaly
 
 
 class HostSettings(LimitSettings):
@@ -92,8 +92,7 @@ class HomelabDisks(AlertApp, HostApp):
 
     def disks(self, path: str) -> list[tuple[str, Disk]]:
         """[(label, disk)], numbered when the server has more than one of the kind; empty when it sent none."""
-        found = (self.data(path) or {}).get("disks")
-        disks = sorted(found, key=lambda d: d["type"]) if isinstance(found, list) else []
+        disks = sorted((self.data(path) or {}).get("disks") or [], key=lambda d: d["type"])
         kinds = [d["type"] for d in disks]
         return [(k if kinds.count(k) == 1 else f"{k}{kinds[:i].count(k) + 1}", disks[i]) for i, k in enumerate(kinds)]
 
@@ -173,7 +172,7 @@ class HomelabBackups(AlertApp, HostApp):
         d = self.data(path) or {}
         if "backup" not in d:
             return None
-        return time.time() - d["backup"] if isinstance(d["backup"], (int, float)) else float("inf")
+        return time.time() - d["backup"] if is_number(d["backup"]) else float("inf")
 
     def late(self, age: float) -> bool:
         return age > self.settings.days * DAY

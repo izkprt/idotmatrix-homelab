@@ -146,6 +146,8 @@ class Screen:
     `silent` is how many seconds ago the data stopped arriving. `common` is what DeskDot keeps for all the screens.
     """
 
+    expected = (httpx.HTTPError, httpx.InvalidURL, ValueError)  # when reading; DeskDot itself forgives any error
+
     def __init__(self, app, web=None, files=None, weather=None, silent=0.0, common=None, **settings):
         self.web, self.files = web or {}, files or {}
         hub = SimpleNamespace(http=SimpleNamespace(get=self._get))
@@ -194,7 +196,7 @@ class Screen:
                 ):
                     try:
                         p.value, p.updated = await p.fetch(), self.at
-                    except (httpx.HTTPError, httpx.InvalidURL, ValueError):
+                    except self.expected:
                         pass  # DeskDot keeps the last good value
 
     def _clock(self):
@@ -340,7 +342,7 @@ SHOWN = (
     "status, down for a while", "status, certificate",
 )  # fmt: skip
 LANGUAGES = {"en": "screens.png", "pt": "screens.pt-BR.png"}
-SHEET = ROOT / "tests" / "screens.png"
+SHEET, DOCS = ROOT / "tests" / "screens.png", ROOT / "docs"
 COLUMNS, ZOOM = 12, 4
 
 
@@ -364,10 +366,14 @@ def picture(cells, columns, zoom, gap):
     return Image.fromarray(out)
 
 
+def docs_picture(lang):
+    return picture([draw(n, lang) for n in SHOWN], 6, 10, 10)
+
+
 def main():
     picture([draw(*c) for c in sheet()], COLUMNS, ZOOM, ZOOM).save(SHEET, optimize=True)
     for lang, name in LANGUAGES.items():
-        picture([draw(n, lang) for n in SHOWN], 6, 10, 10).save(ROOT / "docs" / name, optimize=True)
+        docs_picture(lang).save(DOCS / name, optimize=True)
 
 
 if __name__ == "__main__":

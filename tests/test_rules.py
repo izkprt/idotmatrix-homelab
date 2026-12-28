@@ -161,7 +161,29 @@ class HostFiles(unittest.TestCase):
             self.assertEqual(read(folder), "DeskDot is not allowed to read the file")
             path.write_text(json.dumps(CALM))
             os.utime(path, (NOW, NOW))
-            self.assertEqual(read(str(path)), {**CALM, "_at": NOW})
+            self.assertEqual(read(str(path)), {**CALM, "disks": [], "_at": NOW})
+
+    def test_a_wrong_list_of_disks_does_not_stop_the_panel(self):
+        good = {"type": "HD", "ok": True, "life": None, "bad": 0}
+        gone = {"type": "HD", "ok": False, "gone": True}
+        wrong = (
+            3.7,
+            None,
+            [],
+            {},
+            {"ok": True},
+            {"type": 1},
+            {**good, "bad": "x"},
+            {**good, "life": float("inf")},
+            {**good, "ok": []},
+        )
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder, "host.json")
+            for disks, left in (([good, *wrong, gone], [good, gone]), ("x", []), (5, []), (None, []), ({}, [])):
+                path.write_text(json.dumps({**CALM, "disks": disks}))
+                found = providers.HostProvider._read(str(path))["disks"]
+                self.assertEqual(found, left, disks)
+                self.assertTrue(all(rules.disk_color(d) for d in found))
 
 
 class NewAddress(unittest.IsolatedAsyncioTestCase):

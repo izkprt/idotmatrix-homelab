@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from statistics import median
-from typing import Any
+from typing import Any, TypeGuard
 
 from .draw import AMBER, GREEN, RED, RGB
 
@@ -66,6 +66,23 @@ def ping_anomaly(history: list[float]) -> dict[str, Any] | None:
     if recent < max(3 * normal, normal + 50):
         return None
     return {"key": "ping", "value": recent, "normal": normal, "red": False}
+
+
+def is_number(v: Any) -> TypeGuard[float]:
+    return isinstance(v, (int, float)) and abs(v) < 1e15  # false for NaN and infinity too
+
+
+def real_disks(found: Any) -> list[Disk]:
+    """The disks in a JSON that anyone can write, without what the screens cannot draw."""
+    keys = (*DISK_WEIGHTS, "new", "life")
+    return [
+        d
+        for d in (found if isinstance(found, list) else ())
+        if isinstance(d, dict)
+        and isinstance(d.get("type"), str)
+        and d.get("ok") in (True, False, None)
+        and all(d.get(k) is None or is_number(d[k]) for k in keys)
+    ]
 
 
 def disk_health(d: Disk) -> int | None:
