@@ -11,7 +11,7 @@ from pydantic import Field
 from deskdot.engine import App, AppSettings, Choice
 from deskdot.gfx import Frame
 
-from .draw import AMBER, BLUE, GREEN, GREY, RED, RGB, heading
+from .draw import AMBER, BLUE, GREEN, GREY, RED, RGB, heading, in_words
 from .rules import DOWN, MAINTENANCE, PENDING, STALE_AFTER, TURN, UP, limits
 from .texts import TEXT, plain
 
@@ -19,6 +19,9 @@ LANGUAGES = {"en": "English", "pt": "Portugues"}
 MAIN_LANGUAGE = Choice("en", LANGUAGES, title="Language of all Homelab screens")
 LANGUAGE = Choice("auto", {"auto": "Same as Homelab Status", **LANGUAGES}, title="Language")
 HOLD = Field(10, ge=0, le=1440, title="Hold the panel for (minutes)", description="0 = until it is solved")
+
+
+NOT_YET = "no data yet"
 
 
 class HomelabSettings(AppSettings):
@@ -89,6 +92,15 @@ class HomelabApp(App):
     def tr(self) -> dict[str, str]:
         return TEXT[self.lang]
 
+    def problems(self) -> list[str]:
+        """Why something is missing on this screen. In English, like the rest of the studio."""
+        return []
+
+    def status(self) -> dict[str, Any]:
+        """The studio shows this next to the preview."""
+        found = self.problems()
+        return {"problem": "; ".join(found)} if found else {}
+
     def message(self, f: Frame, key: str, color: RGB = AMBER, y: int = 14) -> None:
         f.text_center(y, self.tr[key], color)
 
@@ -147,6 +159,7 @@ class AlertApp(HomelabApp):
 class KumaApp(HomelabApp):
     uses = ("homelab_kuma",)
     fps = 4.0
+    needs_kuma = True  # False: the screen also works without it
 
     def on_start(self) -> None:
         super().on_start()
@@ -162,6 +175,20 @@ class KumaApp(HomelabApp):
     def monitor(self) -> dict[str, Any] | None:
         """The one named in the settings."""
         return next((m for m in self.monitors() or [] if m["name"] == plain(self.settings.monitor)), None)
+
+    def problems(self) -> list[str]:
+        out, s, p = super().problems(), self.settings, self.provider("homelab_kuma")
+        ms = self.monitors()
+        if not s.url:
+            return [*out, "set the Uptime Kuma address"] if self.needs_kuma else out
+        if ms is None:
+            why = p.errors.get((s.url, s.slug)) if p is not None else None
+            return [*out, f"Uptime Kuma: {why or NOT_YET}"]
+        if not ms:
+            return [*out, "the Uptime Kuma status page has no monitors"]
+        if hasattr(s, "monitor") and self.monitor() is None:
+            return [*out, f"the Uptime Kuma status page has no monitor named {s.monitor}"]
+        return out
 
     def no_data(self, f: Frame) -> None:
         self.message(f, "nodata" if self.settings.url else "setup")
@@ -200,6 +227,28 @@ class HostApp(HomelabApp):
     def rows(self) -> tuple[tuple[str, str], ...]:
         return (("CPU", "cpu"), ("RAM", "ram"), (self.tr["disk"], "disk"), ("TMP", "temp"))
 
+    def problems(self) -> list[str]:
+        p = self.provider("homelab_hostfile")
+        out = super().problems()
+        for title, path in self.hosts():
+            d = self.data(path)
+            old = (p.value or {}).get(path) if p is not None else None
+            if not path:
+                why = "set the JSON file"
+            elif d is not None:
+                why = self.missing(d)
+            elif old:
+                why = f"no news for {in_words(time.time() - old['_at'])}"
+            else:
+                why = (p.errors.get(path) if p is not None else None) or NOT_YET
+            if why:
+                out.append(f"{title}: {why}" if title else why)
+        return out
+
+    def missing(self, d: dict[str, Any]) -> str:
+        """What this screen needs and the server does not send."""
+        return ""
+
     def silent(self) -> bool:
         """No server is sending its numbers."""
         return all(self.data(path) is None for _, path in self.hosts())
@@ -219,6 +268,7 @@ class KeyedApp(HomelabApp):
     source = ""  # provider
     title = ""  # in TEXT, like the messages
     messages = {"unset": "key", "auth": "badkey"}
+    reasons = {"unset": "set the address and the API key", "auth": "the API key was refused"}
 
     def on_start(self) -> None:
         p = self.provider(self.source)
@@ -233,6 +283,12 @@ class KeyedApp(HomelabApp):
 
     def items(self) -> list[dict[str, Any]]:
         return self.value().get("items", [])
+
+    def problems(self) -> list[str]:
+        state, p = self.value()["state"], self.provider(self.source)
+        if state == "ok":
+            return []
+        return [self.reasons.get(state) or (p.why if p is not None else "") or NOT_YET]
 
     def render(self, f: Frame, t: float) -> None:
         heading(f, 1, self.tr[self.title], BLUE)

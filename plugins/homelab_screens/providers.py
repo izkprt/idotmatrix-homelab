@@ -12,10 +12,26 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
+import httpx
+
 from deskdot.providers.base import Provider
 
 from .rules import DOWN, PENDING, STALE_AFTER
 from .texts import plain
+
+
+def explain(error: BaseException) -> str:
+    """Why a request failed, in plain words and without the address, which may carry a password."""
+    if isinstance(error, httpx.HTTPStatusError):
+        code = error.response.status_code
+        return "not found (error 404)" if code == 404 else f"it answered with error {code}"
+    if isinstance(error, httpx.TimeoutException):
+        return "it did not answer in time"
+    if isinstance(error, (httpx.InvalidURL, httpx.UnsupportedProtocol)):
+        return "the address is not valid, it must start with http:// or https://"
+    if isinstance(error, httpx.TransportError):
+        return "could not connect"
+    return "the answer is not what was expected, check the address"
 
 
 def timestamp(text: Any) -> float | None:
@@ -74,6 +90,7 @@ class KumaProvider(Provider[dict[tuple[str, str], list[dict[str, Any]]]]):
         super().__init__(hub)
         self.wanted: set[tuple[str, str]] = set()
         self.fresh: dict[tuple[str, str], float] = {}
+        self.errors: dict[tuple[str, str], str] = {}
 
     def want(self, url: str, slug: str) -> None:
         if url and (url, slug) not in self.wanted:
@@ -108,7 +125,10 @@ class KumaProvider(Provider[dict[tuple[str, str], list[dict[str, Any]]]]):
         for page, res in zip(pages, results, strict=True):
             if not isinstance(res, BaseException):
                 value[page], self.fresh[page] = res, time.time()
-            elif len(pages) == 1:
+                self.errors.pop(page, None)
+                continue
+            self.errors[page] = explain(res)
+            if len(pages) == 1:
                 raise res
         return value
 
@@ -124,6 +144,7 @@ class HostProvider(Provider[dict[str, dict[str, Any]]]):
         super().__init__(hub)
         self.wanted: set[str] = set()
         self.history: dict[str, deque[dict[str, Any]]] = {}
+        self.errors: dict[str, str] = {}
 
     def want(self, path: str) -> None:
         if path and path not in self.wanted:
@@ -131,19 +152,26 @@ class HostProvider(Provider[dict[str, dict[str, Any]]]):
             self.refresh()
 
     @staticmethod
-    def _read(path: str) -> dict[str, Any] | None:
+    def _read(path: str) -> dict[str, Any] | str:
+        """The numbers, or why there are none."""
+        p = Path(path)
         try:
-            p = Path(path)
             d = json.loads(p.read_text())
-            return {**d, "_at": p.stat().st_mtime} if isinstance(d, dict) else None
-        except (OSError, ValueError):
-            return None
+            return {**d, "_at": p.stat().st_mtime} if isinstance(d, dict) else "the file has no numbers"
+        except FileNotFoundError:
+            return f"{p.absolute()} does not exist"
+        except OSError:
+            return "DeskDot is not allowed to read the file"
+        except ValueError:
+            return "the file is not JSON"
 
     async def fetch(self) -> dict[str, dict[str, Any]]:
         out = {}
         for path in list(self.wanted):
             d = await asyncio.to_thread(self._read, path)
-            if d is not None:
+            if isinstance(d, str):
+                self.errors[path] = d
+            else:
                 out[path] = d
                 past = self.history.setdefault(path, deque(maxlen=1000))
                 if not past or past[-1]["_at"] != d["_at"]:
@@ -157,12 +185,25 @@ class AddressProvider(Provider[dict[str, Any]]):
     def __init__(self, hub: Any) -> None:
         super().__init__(hub)
         self.target = ("", "")
+        self.why = ""  # the last fetch failed
 
     def configure(self, url: str, key: str = "") -> None:
         target = (url.strip().rstrip("/"), key.strip())
         if target != self.target:
-            self.target, self.value, self.updated = target, None, 0.0
+            self.target, self.value, self.updated, self.why = target, None, 0.0, ""
             self.refresh()
+
+    async def read(self) -> dict[str, Any]:
+        raise NotImplementedError
+
+    async def fetch(self) -> dict[str, Any]:
+        try:
+            value = await self.read()
+        except Exception as e:
+            self.why = explain(e)
+            raise
+        self.why = ""
+        return value
 
     async def get(self, path: str, headers: dict[str, str]) -> Any:
         target = self.target
@@ -185,7 +226,7 @@ class KeyedProvider(AddressProvider):
     def authorization(self, key: str) -> str:
         return self.scheme.format(key)
 
-    async def fetch(self) -> dict[str, Any]:
+    async def read(self) -> dict[str, Any]:
         if not all(self.target):
             return {"state": "unset", "items": []}
         r = await self.get(self.path, {"Authorization": self.authorization(self.target[1])})
@@ -296,7 +337,7 @@ class SpeedProvider(AddressProvider):
     interval = 300.0
     retry = 60.0
 
-    async def fetch(self) -> dict[str, Any]:
+    async def read(self) -> dict[str, Any]:
         if not self.target[0]:
             return {}
         r = await self.get("/api/speedtest/latest", {"Accept": "application/json"})

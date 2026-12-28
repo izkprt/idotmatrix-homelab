@@ -23,6 +23,7 @@ class HomelabClock(KumaApp):
     category = "time"
     uses = ("homelab_kuma", "weather")
     fps = 2.0
+    needs_kuma = False
     Settings = KumaSettings
 
     def render(self, f: Frame, t: float) -> None:

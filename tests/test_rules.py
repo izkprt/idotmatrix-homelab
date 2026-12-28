@@ -135,10 +135,16 @@ class HostFiles(unittest.TestCase):
         read = providers.HostProvider._read
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder, "host.json")
-            self.assertIsNone(read(str(path)))
-            for text in ("", '{"cpu": 1', "[1, 2]", "null"):
+            self.assertEqual(read(str(path)), f"{path} does not exist")
+            for text, why in (
+                ("", "the file is not JSON"),
+                ('{"cpu": 1', "the file is not JSON"),
+                ("[1, 2]", "the file has no numbers"),
+                ("null", "the file has no numbers"),
+            ):
                 path.write_text(text)
-                self.assertIsNone(read(str(path)), text)
+                self.assertEqual(read(str(path)), why, text)
+            self.assertEqual(read(folder), "DeskDot is not allowed to read the file")
             path.write_text(json.dumps(CALM))
             os.utime(path, (NOW, NOW))
             self.assertEqual(read(str(path)), {**CALM, "_at": NOW})

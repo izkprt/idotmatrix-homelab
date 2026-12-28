@@ -61,6 +61,14 @@ def short_wait(seconds: float) -> str:
     return f"{max(0, int(seconds // 60))} MIN" if seconds < 3600 else short_age(seconds)
 
 
+def in_words(seconds: float) -> str:
+    """8 min, 3 h, 2 days: for the studio, not for the panel."""
+    minutes = max(0, int(seconds // 60))
+    return (
+        f"{minutes} min" if minutes < 60 else f"{minutes // 60} h" if minutes < 48 * 60 else f"{minutes // 1440} days"
+    )
+
+
 def short_speed(bps: float) -> str:
     for unit, k in (("G", 1e9), ("M", 1e6), ("K", 1e3)):
         if bps >= k:

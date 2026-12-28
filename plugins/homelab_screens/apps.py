@@ -118,6 +118,7 @@ class HomelabAdguard(KeyedApp):
     source = "homelab_adguard"
     title = "adguard"
     messages = {"unset": "setup", "auth": "badlogin"}
+    reasons = {"unset": "set the address, the user and the password", "auth": "the user or the password was refused"}
     background = True
     Settings = AdguardSettings
 

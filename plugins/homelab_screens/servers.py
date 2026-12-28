@@ -97,6 +97,9 @@ class HomelabDisks(AlertApp, HostApp):
         kinds = [d["type"] for d in disks]
         return [(k if kinds.count(k) == 1 else f"{k}{kinds[:i].count(k) + 1}", disks[i]) for i, k in enumerate(kinds)]
 
+    def missing(self, d: dict[str, Any]) -> str:
+        return "" if d.get("disks") else "it sends no disks, see Disk health in the README"
+
     def alerts(self) -> set[Any] | None:
         """The failing disks. One that got worse is a new alert."""
         if self.silent():
@@ -162,6 +165,9 @@ class HomelabBackups(AlertApp, HostApp):
     def hosts(self) -> list[tuple[str, str]]:
         return [(title, path) for title, path in super().hosts() if path]
 
+    def missing(self, d: dict[str, Any]) -> str:
+        return "" if "backup" in d else "it does not say when the last backup was, see Backups in the README"
+
     def age(self, path: str) -> float | None:
         """Seconds since the last backup, infinite when there is none; None when the server does not say."""
         d = self.data(path) or {}
@@ -205,6 +211,7 @@ class HomelabAnomaly(AlertApp, KumaApp, HostApp):
     category = "data"
     uses = ("homelab_kuma", "homelab_hostfile")
     fps = 2.0
+    needs_kuma = False
     Settings = AnomalySettings
     seconds = 6  # per item
     _cache: tuple[float, list[dict[str, Any]]] | None = None

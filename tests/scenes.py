@@ -176,10 +176,12 @@ class Screen:
             rounds = max(map(len, self.files.values()), default=1) if p.name == "homelab_hostfile" else 1
             for ago in reversed(range(rounds)):
                 now = {f: {**r[-1 - ago], "_at": self.at - 30 * ago} for f, r in self.files.items() if ago < len(r)}
-                with patch.object(providers.HostProvider, "_read", staticmethod(now.get)):
+                with patch.object(
+                    providers.HostProvider, "_read", staticmethod(lambda f, now=now: now.get(f, "no file"))
+                ):
                     try:
                         p.value, p.updated = await p.fetch(), self.at
-                    except httpx.HTTPError:
+                    except (httpx.HTTPError, httpx.InvalidURL, ValueError):
                         pass  # DeskDot keeps the last good value
 
     def _clock(self):

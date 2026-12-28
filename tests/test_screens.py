@@ -5,6 +5,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import httpx
 import numpy as np
 from PIL import Image
 
@@ -27,6 +28,7 @@ from scenes import (
     LANGUAGES,
     LATE,
     MOVIE,
+    NET,
     NEWS,
     ONE,
     QBIT,
@@ -51,6 +53,7 @@ from scenes import (
     picture,
     qbittorrent,
     sheet,
+    speedtest,
 )  # fmt: skip
 
 
@@ -286,6 +289,73 @@ class Status(unittest.TestCase):
         self.assertTrue(same(certificates(7, 0), fine, cert_days=0))
         self.assertTrue(same(certificates(9, 3), certificates(3, 60)), "the first to end comes first")
         self.assertFalse(Screen("homelab_status", web=certificates(1), **KUMA).ask("wants_focus"))
+
+
+class Reasons(unittest.TestCase):
+    """What the studio shows next to the preview when something is missing."""
+
+    def check(self, app, problem=None, **setup):
+        found = Screen(app, **setup).ask("status")
+        self.assertEqual(found, {"problem": problem} if problem else {}, (app, setup.keys()))
+
+    def test_nothing_to_say(self):
+        for name, (_, app, setup) in SCENES.items():
+            if name in ("clock", "clock, alone", "status", "status, one down", "internet, speed", "hosts", "disks",
+                        "backups", "anomaly, none", "downloads", "downloads, idle", "adguard"):  # fmt: skip
+                self.check(app, **setup)
+
+    def test_kuma(self):
+        self.check("homelab_status", "set the Uptime Kuma address")
+        self.check("homelab_status", "the Uptime Kuma status page has no monitors", web=kuma(), **KUMA)
+        self.check("homelab_status", "Uptime Kuma: no data yet", web=ALL_UP, silent=121, **KUMA)
+        missing = "the Uptime Kuma status page has no monitor named Internet"
+        self.check("homelab_internet", missing, web=ALL_UP, **KUMA)
+        self.check("homelab_anomaly", missing, web=ALL_UP, files=CALM, **KUMA, **TWO)
+
+    def test_why_a_request_failed(self):
+        for error, why in (
+            (404, "not found (error 404)"),
+            (500, "it answered with error 500"),
+            (httpx.ReadTimeout("http://me:secret@kuma"), "it did not answer in time"),
+            (httpx.ConnectError("http://me:secret@kuma"), "could not connect"),
+            (httpx.UnsupportedProtocol("secret"), "the address is not valid, it must start with http:// or https://"),
+            (httpx.InvalidURL("secret"), "the address is not valid, it must start with http:// or https://"),
+            (ValueError("secret"), "the answer is not what was expected, check the address"),
+        ):
+            for app in ("homelab_status", "homelab_clock"):
+                self.check(app, f"Uptime Kuma: {why}", web=failing(ALL_UP, error), **KUMA)
+            self.check("homelab_adguard", why, web=failing(ADS, error), **GUARD)
+            self.check("homelab_downloads", why, web=failing(TORRENTS, error), **QBIT)
+            speed = {**FAST, **failing(speedtest(1, 1), error)}
+            self.check("homelab_internet", f"Speedtest Tracker: {why}", web=speed, **NET)
+        old = {**FAST, **speedtest(1, 1, 27)}
+        self.check("homelab_internet", "Speedtest Tracker: no result in the last 26 hours", web=old, **NET)
+
+    def test_it_goes_away(self):
+        for app, web, setup in (("homelab_status", ALL_UP, KUMA), ("homelab_adguard", ADS, GUARD)):
+            s = Screen(app, web=failing(web, 500), **setup)
+            self.assertIn("problem", s.ask("status"))
+            s.later(60, web)
+            self.assertEqual(s.ask("status"), {})
+
+    def test_keys(self):
+        self.check("homelab_library", "set the address and the API key")
+        self.check("homelab_library", "the API key was refused", web=failing(NEWS, 401), **JELLY)
+        self.check("homelab_adguard", "set the address, the user and the password")
+        self.check("homelab_adguard", "the user or the password was refused", web=failing(ADS, 403), **GUARD)
+
+    def test_servers(self):
+        self.check("homelab_host", "no file", **ONE)
+        self.check("homelab_host", "set the JSON file", path="")
+        self.check("homelab_hosts", "PI: no file", files={"a": [load()]}, **TWO)
+        self.check("homelab_hosts", "NAS: no news for 8 min; PI: no news for 8 min", files=CALM, silent=500, **TWO)
+        self.check("homelab_host", "no news for 3 h", files=CALM, silent=3 * 3600 + 5, **ONE)
+        self.check("homelab_host", "no news for 2 days", files=CALM, silent=2 * DAY + 5, **ONE)
+        disks = "A: it sends no disks, see Disk health in the README"
+        self.check("homelab_disks", disks, files={"a": [load()]}, **ONE)
+        backups = "A: it does not say when the last backup was, see Backups in the README"
+        self.check("homelab_backups", backups, files={"a": [load()]}, **ONE)
+        self.check("homelab_backups", files={"a": [load(backup=None)]}, **ONE)
 
 
 class Settings(unittest.TestCase):

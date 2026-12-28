@@ -114,6 +114,12 @@ class HomelabInternet(KumaApp):
         v = p.value if p is not None and self.settings.speed_url else None
         return v if v and time.time() - v["at"] < SPEED_STALE else None
 
+    def problems(self) -> list[str]:
+        out, p = super().problems(), self.provider("homelab_speed")
+        if self.settings.speed_url and not self.speed():
+            out.append(f"Speedtest Tracker: {(p.why if p is not None else '') or 'no result in the last 26 hours'}")
+        return out
+
     @staticmethod
     def speeds(f: Frame, y: int, speed: dict[str, float]) -> None:
         """Download on the left half, upload on the right, each with its triangle."""
