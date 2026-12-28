@@ -96,6 +96,9 @@ To send it from another Linux server over SSH:
 For more servers, use one key and one JSON file each. **Homelab Two Hosts** shows two of them side by side. You can also
 add **Homelab Host** to the playlist once per server with its own file and **Server name**.
 
+The temperature works on Intel, AMD and Raspberry Pi. On another machine it shows `--`:
+[tell us its sensor](https://github.com/izkprt/idotmatrix-homelab/issues/3).
+
 ### Disk health (optional)
 
 On each server that sends its numbers, install `smartmontools` and copy `scripts/disk-health.sh` next to
@@ -167,6 +170,9 @@ You do not need a panel: DeskDot has a simulator. See [CONTRIBUTING.md](CONTRIBU
 
 The panel engine is [DeskDot](https://github.com/shivpatel2468/idotmatrix) (MIT). This is an independent project, not
 affiliated with iDotMatrix, DeskDot or Uptime Kuma.
+
+Thanks to [@august124august](https://github.com/august124august) for the Raspberry Pi temperature
+([#9](https://github.com/izkprt/idotmatrix-homelab/pull/9)).
 
 ## Licence
 

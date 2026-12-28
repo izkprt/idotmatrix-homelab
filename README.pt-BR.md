@@ -98,6 +98,9 @@ Para enviar de outro servidor Linux por SSH:
 Para mais servidores, use uma chave e um JSON para cada um. A **Homelab Two Hosts** mostra dois lado a lado. Também dá
 para colocar a **Homelab Host** na playlist uma vez por servidor, com o arquivo e o nome (**Server name**) dele.
 
+A temperatura funciona em Intel, AMD e Raspberry Pi. Em outra máquina aparece `--`:
+[conte qual é o sensor dela](https://github.com/izkprt/idotmatrix-homelab/issues/3).
+
 ### Saúde dos discos (opcional)
 
 Em cada servidor que envia os números, instale o `smartmontools` e copie o `scripts/disk-health.sh` para a pasta do
@@ -169,6 +172,9 @@ Não precisa ter o painel: o DeskDot tem um simulador. Veja o [CONTRIBUTING.md](
 
 O motor da tela é o [DeskDot](https://github.com/shivpatel2468/idotmatrix) (MIT). Este projeto é independente, sem
 vínculo com iDotMatrix, DeskDot ou Uptime Kuma.
+
+Agradecimento a [@august124august](https://github.com/august124august) pela temperatura do Raspberry Pi
+([#9](https://github.com/izkprt/idotmatrix-homelab/pull/9)).
 
 ## Licença
 
