@@ -12,6 +12,7 @@ labels: bug
 **Which screen? / Qual tela?** (e.g. Homelab Status)
 
 **Versions / Versões**
+- These screens / Estas telas (e.g. v1.5.0):
 - DeskDot:
 - Uptime Kuma / qBittorrent / Jellyfin / AdGuard Home / Speedtest Tracker:
 - Panel or simulator / Painel ou simulador:
