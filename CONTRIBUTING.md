@@ -20,7 +20,7 @@ Issues and pull requests are welcome, in English or Portuguese.
 - The scripts and the installer are plain `sh`, checked with [ShellCheck](https://www.shellcheck.net/) and tested on made-up
   machines in `tests/test_scripts.py` and `tests/test_install.py`. From a copy of the project, `sudo sh install.sh` uses
   that copy instead of downloading. `tests/clean_machine.sh` runs it for real, on a machine you can throw away; GitHub does
-  that in each pull request.
+  that in each pull request, on x86 and on ARM.
 - `tests/test_wrong_data.py` changes the data of every screen at random: a wrong answer must never stop the panel. Read what
   comes from outside with care in `providers.py`, because DeskDot does not forgive an error in `relevant` or `wants_focus`.
 - `tests/test_docs.py` checks that both READMEs say the same, and that what they name exists.
