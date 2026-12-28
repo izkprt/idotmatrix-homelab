@@ -449,6 +449,7 @@ ssh_accepts() { # the servers come in through SSH
 }
 
 # ---------------------------------------------------------------- on a server
+lower() { printf '%s\n' "$1" | tr '[:upper:]' '[:lower:]'; }
 valid_name() { printf '%s\n' "$1" | grep -qxE '[a-z0-9][a-z0-9-]{0,19}'; }
 
 OPTIONS="-T -i $CONF/key -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=5"
@@ -471,8 +472,8 @@ install_server() {
     die "I need its name or IP address." "Preciso do nome ou do endereço IP dela."
   NAME=$(saved NAME server)
   ask HOMELAB_NAME "Short name of this server" "Nome curto deste servidor" \
-    "${NAME:-$(uname -n | cut -d. -f1 | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9-' | cut -c1-20)}"
-  NAME=$(printf '%s' "$ANSWER" | tr '[:upper:]' '[:lower:]')
+    "${NAME:-$(lower "$(uname -n)" | cut -d. -f1 | tr -cd 'a-z0-9-' | cut -c1-20)}"
+  NAME=$(lower "$ANSWER")
   valid_name "$NAME" || die "Use up to 20 letters, numbers and dashes." "Use até 20 letras, números e traços."
   BACKUPS=$(saved BACKUPS server)
   # on Proxmox, only if it has any: with no file, the screen would say that there was never a backup
@@ -523,7 +524,8 @@ install_server() {
 
 real_disks() { # a virtual machine has none to look after
   systemd-detect-virt -q 2> /dev/null && return 1
-  lsblk -dnro NAME 2> /dev/null | grep -qE '^(sd|nvme)' || return 1
+  # the same ones that disk-health.sh reads
+  lsblk -dnro NAME,TYPE,TRAN 2> /dev/null | grep -E '^(sd|nvme).* disk' | grep -qv ' usb$' || return 1
   command -v smartctl > /dev/null && return 0
   if command -v apt-get > /dev/null &&
     agree "Install smartmontools, to show the health of the disks?" \
@@ -800,7 +802,7 @@ stop_sending() {
 
 remove() {
   if [ -n "${1:-}" ]; then
-    remove_server "$1"
+    remove_server "$(lower "$1")" # the screens show it in capitals
     return 0
   fi
   [ -d "$CONF" ] || die "This script installed nothing here." "Este script não instalou nada aqui."

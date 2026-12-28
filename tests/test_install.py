@@ -130,7 +130,7 @@ class Box:
         self.tool("sshd", 'cat "$BOX/sshd" 2> /dev/null')
         self.tool("uname", "echo PVE.lan")
         self.tool("systemd-detect-virt", '[ ! -f "$BOX/real" ]')
-        self.tool("lsblk", "echo sda")
+        self.tool("lsblk", 'echo "sda disk $(cat "$BOX/bus" 2> /dev/null || echo sata)"')
         # a copy of the project, or only the installer with the files of the release
         for part in ("plugins", "scripts"):
             shutil.copytree(ROOT / part, self.root / "copy" / part, ignore=shutil.ignore_patterns("__pycache__"))
@@ -248,10 +248,11 @@ class Install(unittest.TestCase):
 
     def typed(self, box, args, answers, code=0):
         """The same in a terminal: [(question, answer or None)]. Returns all that showed up in it."""
-        child, terminal = pty.fork()
-        if not child:
-            signal.signal(signal.SIGINT, signal.SIG_DFL)  # it is off when the tests run in the background
-            os.execvpe("sh", ["sh", str(box.root / "copy" / "install.sh"), *args], box.env)
+        terminal, inside = pty.openpty()
+        # Ctrl+C is off when the tests run in the background
+        command = ["env", "--default-signal=INT", "setsid", "--ctty", "sh", box.root / "copy" / "install.sh", *args]
+        child = subprocess.Popen(command, env=box.env, stdin=inside, stdout=inside, stderr=inside)
+        os.close(inside)
         said = before = ""
         for question, answer in answers:
             while question not in said:
@@ -269,7 +270,7 @@ class Install(unittest.TestCase):
                 while more := rest.read(4096):
                     said += more.decode(errors="ignore")
             self.assertTrue(termios.tcgetattr(rest)[3] & termios.ECHO, "the terminal no longer shows what is typed")
-        self.assertEqual(os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]), code, before + said)
+        self.assertEqual(child.wait(), code, before + said)
         return before + said
 
     def kuma(self):
@@ -725,7 +726,7 @@ class OnAServer(Install):
         # removing: the server stops, the panel forgets it, the others stay
         self.assertIn("remove pve", self.worked(first.install("remove", yes="y")))
         self.assertEqual(first.files("etc") + first.files("usr") + first.files("var"), [])
-        self.worked(panel.install("remove", "pve"))
+        self.worked(panel.install("remove", "PVE"))  # as the panel and check show it
         self.assertEqual(panel.files("var/lib/homelab-screens/numbers"), ["media.json"])
         self.assertEqual((panel.screens()["host"]["path"], panel.screens()["host"]["title"]), ("data/host.json", ""))
         for app in ("hosts", "disks", "backups", "anomaly"):  # the third takes the place of the first
@@ -849,6 +850,10 @@ class OnAServer(Install):
         self.failed(box.install("server", lang="en", panel="panel"))
         self.assertEqual(box.files(lib), ["host-metrics.sh"])  # a virtual machine has no disks of its own
         box.write("real")
+        box.write("bus", "usb")
+        self.failed(box.install("server"))
+        self.assertFalse((box.root / "apt").exists())  # nor has a Raspberry Pi that starts from a USB disk
+        (box.root / "bus").unlink()
         self.failed(box.install("server", yes="n"))
         self.assertFalse((box.root / "apt").exists())
         self.assertIn("left out", self.failed(box.install("server")))

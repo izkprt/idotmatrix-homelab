@@ -154,6 +154,13 @@ class HostMetrics(Machine):
             self.sensor(0, name, 26792)
             self.assertEqual(self.run_script("host-metrics.sh")["temp"], 27, name)
 
+    def test_a_processor_without_a_sensor_for_the_whole_of_it(self):
+        """Before 2011, Intel had one for each core, and they start at the second place."""
+        self.write("sys/class/hwmon/hwmon0/name", "coretemp\n")
+        self.assertIsNone(self.run_script("host-metrics.sh")["temp"])
+        self.write("sys/class/hwmon/hwmon0/temp2_input", "51000\n")
+        self.assertEqual(self.run_script("host-metrics.sh")["temp"], 51)
+
     def test_unknown_sensor_and_folder(self):
         self.sensor(0, "nvme", 60000)
         found = self.run_script("host-metrics.sh", "/nowhere")

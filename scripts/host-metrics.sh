@@ -9,10 +9,12 @@ a=$(cpu); sleep 2; b=$(cpu)
 CPU=$(echo "$a $b" | awk '{t=$3-$1; print (t>0 ? int(100*(t-($4-$2))/t+.5) : 0)}')
 RAM=$(awk '/^MemTotal/{t=$2} /^MemAvailable/{a=$2} END{print int(100*(t-a)/t+.5)}' /proc/meminfo)
 DISK=$(df -P "${1:-/}" 2>/dev/null | awk 'NR==2{print int($5)}')
-TEMP=null
+TEMP=
 for h in /sys/class/hwmon/hwmon*; do
   case "$(cat "$h/name" 2>/dev/null)" in
-    coretemp|k10temp|zenpower|cpu_thermal) TEMP=$(awk '{print int($1/1000+.5)}' "$h/temp1_input"); break ;;
+    coretemp|k10temp|zenpower|cpu_thermal)
+      # the first is of the whole processor; an Intel from before 2011 only has the ones of the cores, from the second on
+      TEMP=$(cat "$h/temp1_input" "$h/temp2_input" 2>/dev/null | awk 'NR==1{print int($1/1000+.5)}'); break ;;
   esac
 done
 DISKS=
@@ -31,4 +33,4 @@ if [ -n "$2" ]; then
   BACKUP=$(stat -c %Y $2 2>/dev/null | sort -n | tail -n 1)
   BACKUP=",\"backup\":${BACKUP:-null}"
 fi
-printf '{"cpu":%s,"ram":%s,"disk":%s,"temp":%s%s%s}\n' "$CPU" "$RAM" "${DISK:-null}" "$TEMP" "$BACKUP" "$DISKS"
+printf '{"cpu":%s,"ram":%s,"disk":%s,"temp":%s%s%s}\n' "$CPU" "$RAM" "${DISK:-null}" "${TEMP:-null}" "$BACKUP" "$DISKS"
