@@ -1,0 +1,534 @@
+"""install.sh on made-up machines: a folder for each one, with fake system tools and a real DeskDot on a simulator."""
+
+import io
+import json
+import os
+import pty
+import re
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tarfile
+import tempfile
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from urllib.request import Request, urlopen
+
+ROOT = Path(__file__).parents[1]
+
+SYSTEMCTL = r"""
+echo "$*" >> "$BOX/systemctl"
+verb=$1; shift
+while case ${1:-} in -q|--now) true;; *) false;; esac; do shift; done
+unit=${1:-}
+case $verb in
+  show) cat "$BOX/service/$3" ;;
+  stop|start)
+    if [ "$unit" = homelab-screens.service ]; then
+      # the ExecStart of the unit, with $$ as systemd reads it
+      set -a; . "$BOX/etc/homelab-screens/server.conf" 2> /dev/null; set +a
+      sed -n "s/^ExecStart=.bin.sh -c '\(.*\)'$/\1/p" "$BOX/etc/systemd/system/$unit" | sed 's/\$\$/$/g' > "$BOX/run"
+      exec sh "$BOX/run"
+    fi
+    if [ -f "$BOX/pid" ]; then
+      kill "$(cat "$BOX/pid")"
+      while kill -0 "$(cat "$BOX/pid")" 2> /dev/null; do /usr/bin/sleep 0.05; done
+      rm "$BOX/pid"
+    fi
+    [ "$verb" = start ] || exit 0
+    cd "$BOX/app"
+    exec setsid ./deskdot serve --config deskdot.toml > "$BOX/log" 2>&1 < /dev/null &
+    echo $! > "$BOX/pid" ;;
+  is-active) [ ! -f "$BOX/no-ssh" ] ;;
+  is-enabled) false ;;
+esac
+"""
+
+SSH = r"""
+echo "$*" >> "$BOX/ssh"
+while [ $# -gt 1 ]; do [ "$1" = -i ] && key=$2; shift; done
+case $1 in
+  homelab-screens@panel) ;;
+  homelab-screens@localhost) OTHER=$BOX ;;
+  *) echo "ssh: no such machine" >&2; exit 255 ;;
+esac
+line=$(grep -F "$(cut -d' ' -f2 "$key.pub")" "$OTHER/var/lib/homelab-screens/.ssh/authorized_keys" 2> /dev/null) ||
+  { echo "$1: Permission denied (publickey)." >&2; exit 255; }
+echo "$line" | sed 's/^restrict,command="\(.*\)" ssh-ed25519 .*/\1/' > "$BOX/command"
+exec sh "$BOX/command"
+"""
+
+
+class Kuma(BaseHTTPRequestHandler):
+    def do_GET(self):
+        names = ["Router", "Internet"] if "home" in self.path else ["Router", "Fibre"]
+        found = self.path.startswith("/api/status-page/") and "missing" not in self.path
+        page = {"publicGroupList": [{"monitorList": [{"id": i, "name": n} for i, n in enumerate(names)]}]}
+        self.send_response(200 if found else 404)
+        self.end_headers()
+        self.wfile.write(json.dumps(page).encode() if found else b"")
+
+    def log_message(self, *_):
+        pass
+
+
+class Box:
+    """A machine. `machine` is another one, when this is a server that sends to it."""
+
+    def __init__(self, test, machine=None):
+        folder = tempfile.TemporaryDirectory()
+        test.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.env = {
+            "PATH": f"{self.root}/bin:{os.environ['PATH']}",
+            "HOME": str(self.root),
+            "BOX": str(self.root),
+            "OTHER": str(machine.root if machine else self.root),
+            "PYTHONDONTWRITEBYTECODE": "1",
+            "HOMELAB_WAIT": "0",
+        }
+        for name in ("etc/systemd/system", "var/lib", "usr/local/lib", "service"):
+            (self.root / name).mkdir(parents=True)
+        self.write("service/LoadState", "not-found\n")
+        self.tool("systemctl", SYSTEMCTL)
+        self.tool("ssh", SSH)
+        self.tool("id", 'case $1 in -u) echo "${ROOT_ID:-0}";; *) [ -f "$BOX/account" ];; esac')
+        self.tool("useradd", 'echo "$*" > "$BOX/account"')
+        self.tool("usermod", ":")
+        # the first try fails, while its last login ends
+        self.tool("userdel", 'if [ -f "$BOX/ended" ]; then rm "$BOX/account"; else touch "$BOX/ended"; exit 8; fi')
+        self.tool("runuser", 'echo "$2" >> "$BOX/runuser"; shift 3; exec "$@"')
+        self.tool("chown", 'echo "$*" >> "$BOX/chown"')
+        self.tool("sleep", "/usr/bin/sleep 0.05")
+        self.tool("sshd", 'cat "$BOX/sshd" 2> /dev/null')
+        self.tool("uname", "echo PVE.lan")
+        self.tool("systemd-detect-virt", '[ ! -f "$BOX/real" ]')
+        self.tool("lsblk", "echo sda")
+        # a copy of the project, or only the installer with the files of the release
+        for part in ("plugins", "scripts"):
+            shutil.copytree(ROOT / part, self.root / "copy" / part, ignore=shutil.ignore_patterns("__pycache__"))
+        script = (ROOT / "install.sh").read_text()
+        for real in ("/etc/", "/usr/local/lib/", "/var/lib/"):
+            script = re.sub(rf"(?<![\w}}]){real}", f"{self.root}{real}", script)
+        self.write("copy/install.sh", script)
+        self.write("alone/install.sh", script)
+        self.write("copy/scripts/host-metrics.sh", 'echo "{\\"cpu\\":1,\\"disk\\":\\"$1\\",\\"backup\\":\\"$2\\"}"\n')
+
+    def write(self, name, text=""):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        return path
+
+    def read(self, name):
+        return (self.root / name).read_text()
+
+    def tool(self, name, script):
+        self.write(f"bin/{name}", f"#!/bin/sh\n{script}\n").chmod(0o755)
+
+    def files(self, name):
+        return sorted(str(p.relative_to(self.root / name)) for p in (self.root / name).rglob("*") if p.is_file())
+
+    def install(self, *args, path="copy/install.sh", **answers):
+        env = {**self.env, **{k if k.isupper() else f"HOMELAB_{k.upper()}": v for k, v in answers.items()}}
+        return subprocess.run(
+            ["sh", self.root / path, *args],
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            timeout=90,
+            start_new_session=True,  # no terminal to ask in
+        )
+
+    def with_deskdot(self, test, settings=None):
+        """DeskDot as a service, on a simulated panel."""
+        with socket.socket() as free:
+            free.bind(("127.0.0.1", 0))
+            self.port = free.getsockname()[1]
+        app = self.root / "app"
+        (app / "plugins").mkdir(parents=True)
+        self.write("app/plugins/other.py")
+        self.write(
+            "app/deskdot.toml", f'device = "sim"\nhost = "127.0.0.1"\nlan_handover = false\nport = {self.port}\n'
+        )
+        self.write("app/data/state.json", json.dumps({"apps": settings or {}}))
+        self.write("app/deskdot", f'#!/bin/sh\nexec "{sys.executable}" -W ignore -m deskdot "$@"\n').chmod(0o755)
+        self.write("app/python", f'#!/bin/sh\nexec "{sys.executable}" "$@"\n').chmod(0o755)
+        self.write("service/LoadState", "loaded\n")
+        self.write("service/User", "someone\n")
+        self.write("service/WorkingDirectory", f"{app}\n")
+        run = f"{app}/deskdot serve --config {app}/deskdot.toml"
+        self.write("service/ExecStart", f"{{ path={app}/deskdot ; argv[]={run} ; ignore_errors=no ; pid=1 }}\n")
+        subprocess.run([self.root / "bin" / "systemctl", "start", "deskdot"], env=self.env, check=True)
+        test.addCleanup(self.stop)
+        return self
+
+    def stop_deskdot(self):
+        subprocess.run([self.root / "bin" / "systemctl", "stop", "deskdot"], env=self.env, check=True)
+
+    def stop(self):
+        if (self.root / "pid").exists():
+            os.kill(int(self.read("pid")), signal.SIGKILL)
+
+    def api(self, path, data=None):
+        body = None if data is None else json.dumps(data).encode()
+        method = "GET" if data is None else "PATCH"
+        request = Request(
+            f"http://127.0.0.1:{self.port}/api/{path}", body, {"Content-Type": "application/json"}, method=method
+        )
+        return json.load(urlopen(request, timeout=10))
+
+    def screens(self):
+        return {k[8:]: v for k, v in self.api("state")["apps"].items() if k.startswith("homelab_")}
+
+
+@unittest.skipUnless(sys.platform == "linux", "the installer is for Linux")
+class Install(unittest.TestCase):
+    maxDiff = None
+
+    def worked(self, done):
+        self.assertEqual(done.returncode, 0, done.stdout)
+        return done.stdout
+
+    def failed(self, done):
+        self.assertEqual(done.returncode, 1, done.stdout)
+        return done.stdout
+
+    def kuma(self):
+        server = HTTPServer(("127.0.0.1", 0), Kuma)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        return f"127.0.0.1:{server.server_port}"
+
+
+class OnTheDeskDotMachine(Install):
+    def test_refuses_what_it_cannot_do(self):
+        box = Box(self)
+        self.assertIn("as root", self.failed(box.install(ROOT_ID="1000")))
+        self.assertIn("docs/DEPLOY.md", self.failed(box.install(lang="en")))
+        self.assertIn("docs/DEPLOY.md", self.failed(box.install("allow", "pve", "ssh-ed25519 " + "A" * 68)))
+        self.assertIn("installed nothing", self.failed(box.install("remove")))
+        self.assertIn("no server called", self.failed(box.install("remove", "pve")))
+        self.assertIn("install.sh [server", self.failed(box.install("whatever")))
+        self.assertIn("serviço", self.failed(box.install(lang="pt")))
+        self.assertEqual(box.files("etc") + box.files("var") + box.files("usr"), [])
+
+    def test_installs_updates_and_removes(self):
+        box, kuma = Box(self).with_deskdot(self), self.kuma()
+        said = self.worked(box.install(lang="pt", kuma=f"{kuma}/status/home/"))
+        self.assertIn("instaladas", said)
+        self.assertEqual(set(box.read("runuser").split()), {"someone"})
+        self.assertIn(f"-R --reference={box.root}/app/plugins", box.read("chown"))
+        now = box.screens()
+        self.assertEqual(now["status"]["lang"], "pt")
+        for screen in ("status", "internet", "clock", "anomaly"):
+            self.assertEqual((now[screen]["url"], now[screen]["slug"]), (f"http://{kuma}", "home"), screen)
+        self.assertEqual(now["internet"]["monitor"], "Internet")
+
+        # what was chosen in the studio stays, and nothing restarts when there is nothing new
+        box.api("apps/homelab_status/settings", {"lang": "en", "slug": "mine"})
+        pid = box.read("pid")
+        self.assertIn("já são", self.worked(box.install(kuma="http://other")))
+        self.assertEqual((box.screens()["status"]["slug"], box.screens()["status"]["lang"]), ("mine", "en"))
+        self.assertEqual(box.read("pid"), pid)
+
+        # an older version goes to the previous folder, with everything of the new one in its place
+        old = box.root / "app/plugins/homelab_screens"
+        box.write("app/plugins/homelab_screens/old.py", "# old\n")
+        self.worked(box.install())
+        self.assertNotEqual(box.read("pid"), pid)
+        self.assertFalse((old / "old.py").exists())
+        self.assertEqual(box.read("var/lib/homelab-screens/previous/homelab_screens/old.py"), "# old\n")
+        self.assertEqual(box.screens()["status"]["slug"], "mine")
+
+        self.assertIn("Nada foi mudado", self.failed(box.install("remove")))
+        self.assertIn("removidas", self.worked(box.install("remove", yes="s")))
+        self.assertEqual(box.files("app/plugins"), ["other.py"])
+        self.assertEqual(box.files("etc") + box.files("var") + box.files("usr"), [])
+
+    def test_a_version_that_does_not_load_changes_nothing(self):
+        box = Box(self).with_deskdot(self)
+        box.write("copy/plugins/homelab.py", "import nothing_like_this\n")
+        self.assertIn("Nothing was changed", self.failed(box.install()))
+        self.assertEqual(box.files("app/plugins"), ["other.py"])
+        self.assertEqual(box.read("systemctl").count("st"), 1)  # only the start of this test
+
+    def test_a_version_that_fails_later_is_undone(self):
+        box = Box(self).with_deskdot(self)
+        broken = "import sys\nif 'serve' in sys.argv:\n    raise RuntimeError\n"
+        good = box.read("copy/plugins/homelab.py")
+        box.write("copy/plugins/homelab.py", broken + good)
+        # with nothing before it, over an old version of only one file, and then over one that works
+        self.assertIn("as it was before", self.failed(box.install()))
+        self.assertEqual(box.files("app/plugins"), ["other.py"])
+        box.write("app/plugins/homelab.py", "# old\n")
+        said = self.failed(box.install())
+        self.assertNotIn("cannot", said)
+        self.assertEqual(
+            (box.files("app/plugins"), box.read("app/plugins/homelab.py")), (["homelab.py", "other.py"], "# old\n")
+        )
+        box.write("copy/plugins/homelab.py", good)
+        self.worked(box.install())
+        box.write("copy/plugins/homelab.py", broken + good)
+        self.assertIn("as it was before", self.failed(box.install()))
+        self.assertEqual(box.read("app/plugins/homelab.py"), good)
+        self.assertIn("status", box.screens())
+
+    def test_updates_from_every_version(self):
+        def git(*args):
+            return subprocess.run(["git", "-C", ROOT, *args], capture_output=True, check=False).stdout
+
+        tags = shutil.which("git") and git("tag", "--list", "v*").decode().split()
+        if not tags:
+            self.skipTest("a copy without the tags")
+        box = Box(self).with_deskdot(self, {"homelab_status": {"url": "http://mine", "slug": "mine", "hold": 7}})
+        for tag in tags:
+            with self.subTest(tag):
+                box.stop_deskdot()
+                for old in (box.root / "app/plugins").iterdir():
+                    shutil.rmtree(old) if old.is_dir() else old.unlink()
+                with tarfile.open(fileobj=io.BytesIO(git("archive", f"{tag}:plugins"))) as files:
+                    files.extractall(box.root / "app/plugins", filter="data")
+                before = box.files("app/plugins")
+                self.assertIn("installed", self.worked(box.install(lang="en")))
+                self.assertEqual(box.files("var/lib/homelab-screens/previous"), before)
+                now = box.screens()
+                self.assertEqual(len(now), 13)
+                self.assertEqual({k: now["status"][k] for k in ("url", "slug", "hold")},
+                                 {"url": "http://mine", "slug": "mine", "hold": 7})  # fmt: skip
+
+    def interrupted(self, how, steps):
+        """Something happens at each copy, stop and start: DeskDot must be running with the screens it had."""
+        box = Box(self).with_deskdot(self)
+        self.worked(box.install(lang="en"))
+        good = {f: box.read(f"app/plugins/{f}") for f in box.files("app/plugins")}
+        box.write("copy/plugins/homelab.py", box.read("copy/plugins/homelab.py") + "# new\n")
+        (box.root / "bin/systemctl").rename(box.root / "bin/systemctl.real")
+        for tool, real in (("cp", "/usr/bin/cp"), ("systemctl", f"{box.root}/bin/systemctl.real")):
+            box.tool(
+                tool,
+                f'''
+case $1 in show|is-active) exec {real} "$@";; esac
+n=$(($(cat "$BOX/step") - 1)); echo $n > "$BOX/step"
+[ $n != 0 ] || {{ {how}; }}
+exec {real} "$@"''',
+            )
+        for step in range(1, steps + 1):
+            with self.subTest(step=step):
+                box.write("step", f"{step}\n")
+                self.failed(box.install())
+                self.assertEqual({f: box.read(f"app/plugins/{f}") for f in box.files("app/plugins")}, good)
+                self.assertIn("status", box.screens())
+        box.write("step", "99\n")
+        self.worked(box.install())
+
+    def test_stopped_at_any_step(self):
+        self.interrupted("kill -TERM $PPID", 7)
+
+    def test_full_disk_at_any_step(self):
+        self.interrupted('case $0 in */cp) echo "cp: No space left on device" >&2; esac; exit 1', 7)
+
+    def test_works_again_after_a_power_cut(self):
+        box = Box(self).with_deskdot(self)
+        self.worked(box.install(lang="en"))
+        # DeskDot stopped, and only half of the files copied
+        box.stop_deskdot()
+        (box.root / "app/plugins/homelab.py").unlink()
+        (box.root / "app/plugins/homelab_screens/rules.py").unlink()
+        self.worked(box.install())
+        self.assertIn("status", box.screens())
+
+    def test_downloads_its_own_version(self):
+        box = Box(self).with_deskdot(self)
+        box.tool("curl", 'for a; do case $a in https:*) echo "$a" >> "$BOX/curl"; from=${a##*/};; esac; done\n'
+                 'while [ "$1" != -o ]; do shift; done; cp "$BOX/release/$from" "$2"')  # fmt: skip
+        said = self.failed(box.install(path="alone/install.sh"))
+        self.assertIn("Could not download homelab.zip", said)
+        (box.root / "release").mkdir()
+        shutil.make_archive(str(box.root / "release" / "homelab"), "zip", box.root / "copy" / "plugins")
+        self.worked(box.install(path="alone/install.sh"))
+        self.assertIn("status", box.screens())
+        version = re.search(r"^VERSION=(v\S+)", (ROOT / "install.sh").read_text(), re.M)[1]
+        self.assertTrue(box.read("curl").strip().endswith(f"/releases/download/{version}/homelab.zip"))
+
+    def test_asks_in_a_terminal(self):
+        box, kuma = Box(self).with_deskdot(self), self.kuma()
+        answers = [
+            ("Language", "pt"),
+            ("Uptime Kuma", f"{kuma}/status/missing"),
+            ("Ela é pública", None),
+            ("Uptime Kuma", f"{kuma}"),
+            ("  Fibre", None),
+            ("Qual deles", "fibre"),
+            ("Pronto", None),
+        ]
+        child, terminal = pty.fork()
+        if not child:
+            os.execvpe("sh", ["sh", str(box.root / "copy" / "install.sh")], box.env)
+        said = ""
+        for question, answer in answers:
+            while question not in said:
+                try:
+                    said += os.read(terminal, 4096).decode(errors="ignore")
+                except OSError:
+                    self.fail(f"{question} did not show up in: {said}")
+            said = said.split(question, 1)[1]
+            if answer is not None:
+                os.write(terminal, f"{answer}\n".encode())
+        with open(terminal, "rb", buffering=0) as rest:
+            try:
+                while rest.read(4096):
+                    pass
+            except OSError:  # it ended
+                pass
+        self.assertEqual(os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]), 0)
+        now = box.screens()
+        self.assertEqual((now["status"]["slug"], now["internet"]["monitor"]), ("default", "Fibre"))
+
+
+class OnAServer(Install):
+    def allow_line(self, said):
+        """The name and the key in the line to paste."""
+        return re.search(r" allow (\S+) '(ssh-ed25519 \S+)'", said).groups()
+
+    def test_sends_after_the_line_is_pasted(self):
+        panel = Box(self).with_deskdot(self)
+        self.worked(panel.install(lang="en"))
+        first, second, third = (Box(self, panel) for _ in range(3))
+        said = self.failed(first.install("server", lang="en", panel="panel", backups="/dump/*.zst"))
+        self.assertIn("not allowed yet", said)
+        self.assertEqual(first.files("etc/systemd"), [])
+        name, key = self.allow_line(said)
+        self.assertEqual(name, "pve")
+
+        self.assertIn(
+            "These screens show it: host hosts disks backups anomaly", self.worked(panel.install("allow", name, key))
+        )
+        self.assertIn("every 30 seconds", self.worked(first.install("server")))  # the answers were saved
+        sent = json.loads(panel.read("var/lib/homelab-screens/numbers/pve.json"))
+        self.assertEqual(sent, {"cpu": 1, "disk": "/", "backup": "/dump/*.zst"})
+        self.assertIn("enable -q --now homelab-screens.timer", first.read("systemctl"))
+        file = f"{panel.root}/var/lib/homelab-screens/numbers/pve.json"
+        self.assertEqual((panel.screens()["host"]["path"], panel.screens()["host"]["title"]), (file, "PVE"))
+
+        # the same name from another machine does not take its place
+        name, other = self.allow_line(self.failed(second.install("server", lang="en", panel="panel")))
+        self.assertIn("choose another name", self.failed(panel.install("allow", name, other)))
+        self.assertIn(key, panel.read("var/lib/homelab-screens/.ssh/authorized_keys"))
+        name, other = self.allow_line(self.failed(second.install("server", name="Media")))
+        self.assertIn("show it: hosts disks backups anomaly", self.worked(panel.install("allow", name, other)))
+        self.assertIn("show it: hosts", self.worked(panel.install("allow", name, other)))  # twice is fine
+        self.assertEqual(panel.read("var/lib/homelab-screens/.ssh/authorized_keys").count("\n"), 2)
+        self.worked(second.install("server"))
+        self.assertEqual(panel.files("var/lib/homelab-screens/numbers"), ["media.json", "pve.json"])
+
+        # another name needs a new line, or the numbers would still go to the old one
+        name, other = self.allow_line(self.failed(second.install("server", name="movies")))
+        self.assertEqual(name, "movies")
+        self.assertIn("remove media", self.failed(second.install("server", name="tv")).replace("movies", "media"))
+        name, other = self.allow_line(self.failed(second.install("server", name="media")))
+        self.worked(panel.install("allow", name, other, yes="y"))
+        self.worked(second.install("server"))
+
+        # a third one has no room in the screens, and is told where its file is
+        name, other = self.allow_line(self.failed(third.install("server", lang="en", panel="panel", name="third")))
+        self.assertIn("numbers/third.json", self.worked(panel.install("allow", name, other)))
+
+        # removing: the server stops, the panel forgets it, the others stay
+        self.assertIn("remove pve", self.worked(first.install("remove", yes="y")))
+        self.assertEqual(first.files("etc") + first.files("usr") + first.files("var"), [])
+        self.worked(panel.install("remove", "pve"))
+        self.assertEqual(panel.files("var/lib/homelab-screens/numbers"), ["media.json"])
+        self.assertEqual((panel.screens()["host"]["path"], panel.screens()["host"]["title"]), ("data/host.json", ""))
+        self.assertIn("media.json", panel.screens()["hosts"]["path2"])
+        self.worked(second.install("server"))
+
+    def test_screens_already_in_use_stay(self):
+        mine = {"path": "/mine.json", "path2": "/mine2.json", "title": "X"}
+        apps = {f"homelab_{s}": mine for s in ("host", "hosts", "disks", "backups", "anomaly")}
+        panel = Box(self).with_deskdot(self, apps)
+        self.worked(panel.install(lang="en"))
+        before = panel.screens()
+        said = self.worked(panel.install("allow", "pve", "ssh-ed25519 " + "A" * 68))
+        self.assertIn("already had other files", said)
+        self.assertEqual(panel.screens(), before)
+
+    def test_the_key_only_writes_one_small_file(self):
+        panel = Box(self).with_deskdot(self)
+        self.worked(panel.install(lang="en"))
+        for name, key in (("../x", "ssh-ed25519 " + "A" * 68), ("pve", "ssh-rsa AAAA"), ("pve", 'ssh-ed25519 A" sh')):
+            self.assertIn("whole line", self.failed(panel.install("allow", name, key)))
+        self.worked(panel.install("allow", "pve", "ssh-ed25519 " + "A" * 68))
+        line = panel.read("var/lib/homelab-screens/.ssh/authorized_keys")
+        self.assertTrue(line.startswith('restrict,command="'), line)
+        command = re.match(r'restrict,command="([^"]*)" ', line)[1]
+        subprocess.run(["sh", "-c", command], input=b"x" * 99999, check=True)
+        self.assertEqual((panel.root / "var/lib/homelab-screens/numbers/pve.json").stat().st_size, 20000)
+
+    def test_deskdot_and_server_in_the_same_machine(self):
+        box = Box(self).with_deskdot(self)
+        self.worked(box.install(lang="en"))
+        self.assertIn("can send its numbers now", self.worked(box.install("server")))
+        self.assertIn("numbers/pve.json", box.screens()["host"]["path"])
+        self.worked(box.install("remove", "pve"))
+        self.assertEqual((box.files("usr"), box.files("etc")), ([], ["homelab-screens/panel.conf"]))
+        self.worked(box.install("server"))
+        self.assertTrue((box.root / "account").exists())
+        self.worked(box.install("remove", yes="y"))
+        self.assertFalse((box.root / "account").exists())
+        # the screens do not wait for a server that is gone
+        self.worked(box.install())
+        self.assertEqual(box.screens()["host"]["path"], "data/host.json")
+        self.worked(box.install("remove", yes="y"))
+        self.assertEqual(box.files("etc") + box.files("usr") + box.files("var"), [])
+
+    def test_disks_of_a_real_machine(self):
+        box = Box(self)
+        box.tool("apt-get", 'echo "$*" >> "$BOX/apt"; [ -f "$BOX/net" ] && ln -sf /bin/true "$BOX/bin/smartctl"')
+        lib = "usr/local/lib/homelab-screens"
+        # only the tools of the system, without smartctl if this machine has it
+        for tool in Path("/usr/bin").iterdir():
+            if tool.name != "smartctl" and not (box.root / "bin" / tool.name).exists():
+                (box.root / "bin" / tool.name).symlink_to(tool)
+        box.env["PATH"] = f"{box.root}/bin"
+        self.failed(box.install("server", lang="en", panel="panel"))
+        self.assertEqual(box.files(lib), ["host-metrics.sh"])  # a virtual machine has no disks of its own
+        box.write("real")
+        self.failed(box.install("server", yes="n"))
+        self.assertFalse((box.root / "apt").exists())
+        self.assertIn("left out", self.failed(box.install("server")))
+        self.assertEqual(box.files(lib), ["host-metrics.sh"])
+        box.write("net")
+        self.failed(box.install("server"))
+        self.assertEqual(box.files(lib), ["disk-health.sh", "host-metrics.sh"])
+
+    def test_says_what_is_wrong(self):
+        box = Box(self)
+        self.assertIn("name or IP", self.failed(box.install("server", lang="en")))
+        self.assertIn("name or IP", self.failed(box.install("server", lang="en", panel="x; reboot")))
+        self.assertIn("up to 20", self.failed(box.install("server", lang="en", panel="panel", name="a b")))
+        self.assertIn("ssh: no such machine", self.failed(box.install("server", lang="en", panel="wrong", wait="9")))
+
+
+class SshOnThePanel(Install):
+    def test_warnings(self):
+        panel = Box(self).with_deskdot(self)
+        self.worked(panel.install(lang="en"))
+        key = "ssh-ed25519 " + "A" * 68
+        self.assertNotIn("SSH", self.worked(panel.install("allow", "pve", key)))
+        panel.write("no-ssh")
+        panel.write("sshd", "port 22\nallowusers me\n")
+        said = self.worked(panel.install("allow", "pve", key))
+        self.assertIn("SSH is off", said)
+        self.assertIn("Add homelab-screens to: allowusers me", said)
+
+
+if __name__ == "__main__":
+    unittest.main()

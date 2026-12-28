@@ -1,0 +1,600 @@
+#!/bin/sh
+# Homelab screens for DeskDot: https://github.com/izkprt/idotmatrix-homelab
+#
+#   install.sh                on the DeskDot machine: installs the screens, or updates them
+#   install.sh server         on each server: sends its numbers to the DeskDot machine every 30 seconds
+#   install.sh allow NAME KEY on the DeskDot machine: the line that `server` shows
+#   install.sh remove [NAME]  takes away what this installed here, or only one server on the DeskDot machine
+#
+# Run it as root. It asks what it needs; without a terminal, the answers come from HOMELAB_LANG, HOMELAB_KUMA,
+# HOMELAB_MONITOR, HOMELAB_PANEL, HOMELAB_NAME, HOMELAB_DISK, HOMELAB_BACKUPS and HOMELAB_YES.
+# It never reads or copies the file where DeskDot keeps your keys.
+set -eu
+
+VERSION=v1.5.0 # each version installs itself
+FILES=https://github.com/izkprt/idotmatrix-homelab/releases/download/$VERSION
+SERVICE=${HOMELAB_SERVICE:-deskdot}
+
+CONF=/etc/homelab-screens          # what was answered, and the key of a server
+LIB=/usr/local/lib/homelab-screens # on a server: the scripts that read its numbers
+DATA=/var/lib/homelab-screens      # on the DeskDot machine: the numbers of each server, and the previous screens
+UNIT=/etc/systemd/system/homelab-screens
+ACCOUNT=homelab-screens # on the DeskDot machine: the servers log in as this, only to leave their numbers
+
+# ---------------------------------------------------------------- talking
+say() { if [ "$TONGUE" = pt ]; then printf '%s\n' "$2"; else printf '%s\n' "$1"; fi; }
+die() { say "$@" >&2; exit 1; }
+
+# ask VARIABLE "question" "pergunta" default: the answer goes to ANSWER
+ask() {
+  eval "ANSWER=\${$1:-}"
+  [ -z "$ANSWER" ] || return 0
+  ANSWER=$4
+  [ -n "$TTY" ] || return 0
+  printf '%s' "$(say "$2" "$3")${4:+ [$4]}: " > /dev/tty
+  IFS= read -r TYPED < /dev/tty || exit 1
+  ANSWER=${TYPED:-$4}
+}
+
+agree() {
+  ask HOMELAB_YES "$1 (y/n)" "$2 (s/n)" "$3"
+  case $ANSWER in [YySs1]*) ;; *) return 1 ;; esac
+}
+
+saved() { sed -n "s/^$1=//p" "$CONF/$2.conf" 2> /dev/null || :; }
+
+choose_language() {
+  case ${HOMELAB_LANG:-$(saved LANGUAGE panel)$(saved LANGUAGE server)${LC_ALL:-${LANG:-}}} in
+    pt*) TONGUE=pt ;;
+    *) TONGUE=en ;;
+  esac
+}
+
+ask_language() {
+  ask HOMELAB_LANG "Language / Idioma: en, pt" "Language / Idioma: en, pt" "$TONGUE"
+  case $ANSWER in pt*) TONGUE=pt ;; *) TONGUE=en ;; esac
+}
+
+# ---------------------------------------------------------------- files
+get() { # a file of the project, where to put it
+  if [ -n "$HERE" ]; then
+    cp "$HERE/$1" "$2"
+  else
+    curl -fsSL --proto '=https' --retry 2 -o "$2" "$FILES/${1##*/}" ||
+      die "Could not download ${1##*/} from GitHub. Nothing was changed." \
+        "Não consegui baixar ${1##*/} do GitHub. Nada foi mudado."
+  fi
+}
+
+finish() {
+  CODE=$?
+  trap - EXIT
+  [ -z "$SWAPPING" ] || put_back
+  rm -rf "$TMP"
+  exit "$CODE"
+}
+
+# ---------------------------------------------------------------- DeskDot
+of_service() { systemctl show "$SERVICE" -p "$1" --value 2> /dev/null || :; }
+
+as_owner() ( # in DeskDot's folder, as the user it runs as
+  cd "$APP"
+  if [ "$OWNER" = root ]; then exec "$@"; else exec runuser -u "$OWNER" -- "$@"; fi
+)
+
+find_deskdot() {
+  [ "$(of_service LoadState)" = loaded ] ||
+    die "There is no \"$SERVICE\" service here. Install DeskDot first, as a service:
+https://github.com/shivpatel2468/idotmatrix/blob/main/docs/DEPLOY.md" \
+      "Não há um serviço \"$SERVICE\" aqui. Instale antes o DeskDot, como serviço:
+https://github.com/shivpatel2468/idotmatrix/blob/main/docs/DEPLOY.md"
+  APP=$(of_service WorkingDirectory) OWNER=$(of_service User) RUN=$(of_service ExecStart)
+  APP=${APP#!} OWNER=${OWNER:-root}
+  APP=${APP:-/}
+  PY=$APP/.venv/bin/python
+  [ -x "$PY" ] || PY=$(printf '%s\n' "$RUN" | sed -n 's|^{ path=\([^ ;]*\)/[^ ;/]* .*|\1/python|p')
+  FOUND=$(as_owner "${PY:-false}" - "$(printf '%s\n' "$RUN" | sed -n 's/.*--config[ =]\([^ ;]*\).*/\1/p')" << 'EOF'
+import sys
+from pathlib import Path
+
+from deskdot import __version__
+from deskdot.config import load_config
+
+config = load_config(Path(sys.argv[1]) if sys.argv[1] else None)
+print(config.plugins_dir.resolve(), config.port, __version__, sep="\n")
+EOF
+  ) || die "I found the service, but not DeskDot's Python in $APP." \
+    "Achei o serviço, mas não o Python do DeskDot em $APP."
+  PLUGINS=$(printf '%s\n' "$FOUND" | sed -n 1p)
+  PORT=$(printf '%s\n' "$RUN" | sed -n 's/.*--port[ =]\([0-9]*\).*/\1/p')
+  PORT=${PORT:-$(printf '%s\n' "$FOUND" | sed -n 2p)}
+  DESKDOT=$(printf '%s\n' "$FOUND" | sed -n 3p)
+}
+
+# Everything that talks to DeskDot or Uptime Kuma. 1 = no answer, 2 = DeskDot answers, but without the screens
+api() {
+  as_owner "$PY" - "http://127.0.0.1:$PORT/api" "$@" << 'EOF'
+import json
+import sys
+from urllib.parse import quote
+from urllib.request import Request, urlopen
+
+api, what, *args = sys.argv[1:]
+
+
+def call(path, data=None):
+    body = None if data is None else json.dumps(data).encode()
+    request = Request(api + path, body, {"Content-Type": "application/json"}, method="PATCH" if body else "GET")
+    return json.load(urlopen(request, timeout=10))
+
+
+def change(app, **settings):
+    call(f"/apps/homelab_{app}/settings", settings)
+
+
+def screens():
+    return {k[8:]: v for k, v in call("/state")["apps"].items() if k.startswith("homelab_")}
+
+
+# how each screen comes: its files, its titles, and the room for a title
+HOST = ({"path": "data/host.json"}, {"title": ""}, 8)
+FILES = {"path": "data/a.json", "path2": "data/b.json"}
+ONE = {"path": "data/a.json", "path2": ""}
+TITLES = {"title": "A", "title2": "B"}
+SERVERS = {
+    "host": HOST,
+    "hosts": (FILES, TITLES, 3),
+    "disks": (ONE, TITLES, 8),
+    "backups": (ONE, TITLES, 5),
+    "anomaly": (FILES, TITLES, 3),
+}
+
+
+def point(name, path):
+    """Shows this file where a screen still has the example. Prints the screens that show it."""
+    for app, (files, titles, room) in SERVERS.items():
+        now = screens()[app]
+        if path in (now[file] for file in files):
+            print(app)
+            continue
+        for file, title in zip(files, titles):
+            if now[file] == files[file]:
+                change(app, **{file: path}, **({title: name.upper()[:room]} if now[title] == titles[title] else {}))
+                print(app)
+                break
+
+
+def forget(path):
+    """Back to the example where a screen shows this file."""
+    for app, (files, titles, _) in SERVERS.items():
+        now = screens()[app]
+        for file, title in zip(files, titles):
+            if now[file] == path:
+                change(app, **{file: files[file], title: titles[title]})
+
+
+try:
+    if what == "up":
+        sys.exit(0 if "status" in screens() else 2)
+    elif what == "alone":
+        call("/health")
+    elif what == "address":
+        print(screens()["status"]["url"])
+    elif what == "language":
+        change("status", lang=args[0])
+    elif what == "kuma":
+        url, slug = args
+        page = json.load(urlopen(f"{url.rstrip('/')}/api/status-page/{quote(slug, safe='')}", timeout=10))
+        for group in page["publicGroupList"]:
+            for monitor in group["monitorList"]:
+                print(monitor["name"])
+    elif what == "setup":
+        url, slug, monitor = args
+        now = screens()
+        for app in ("status", "internet", "clock", "anomaly"):
+            if not now[app]["url"]:
+                watch = {"monitor": monitor} if monitor and "monitor" in now[app] else {}
+                change(app, url=url, slug=slug, **watch)
+    elif what == "point":
+        point(*args)
+    elif what == "forget":
+        forget(*args)
+except (OSError, ValueError, KeyError, TypeError) as error:
+    sys.exit(f"  {error}" if what == "kuma" else 1)
+EOF
+}
+
+wait_for() { # up or alone
+  TRY=0
+  while :; do
+    api "$1" && return 0
+    [ $? != 2 ] && [ "$TRY" -lt 60 ] || return 1
+    TRY=$((TRY + 1))
+    sleep 1
+  done
+}
+
+put() { # a folder with the screens; an empty one only takes away what is there
+  for PART in homelab.py homelab_screens; do
+    rm -rf "${PLUGINS:?}/$PART"
+    [ ! -e "$1/$PART" ] || {
+      cp -R "$1/$PART" "$PLUGINS/"
+      chown -R --reference="$PLUGINS" "$PLUGINS/$PART"
+    }
+  done
+}
+
+put_back() {
+  SWAPPING=
+  say "Something went wrong. Putting back what was there..." "Algo deu errado. Devolvendo o que estava lá..."
+  systemctl stop "$SERVICE" || :
+  put "$DATA/previous" || :
+  systemctl start "$SERVICE" || :
+  if wait_for alone; then
+    say "DeskDot is running again, as it was before." "O DeskDot voltou a funcionar, como estava antes."
+  else
+    say "DeskDot did not answer. See: journalctl -u $SERVICE" "O DeskDot não respondeu. Veja: journalctl -u $SERVICE"
+  fi
+}
+
+same_screens() {
+  cmp -s "$TMP/new/homelab.py" "$PLUGINS/homelab.py" &&
+    diff -r -x __pycache__ "$TMP/new/homelab_screens" "$PLUGINS/homelab_screens" > /dev/null 2>&1
+}
+
+# ---------------------------------------------------------------- on the DeskDot machine
+install_screens() {
+  FIRST=
+  [ -f "$CONF/panel.conf" ] || { FIRST=1 && ask_language; }
+  find_deskdot
+  say "DeskDot $DESKDOT found, with its screens in $PLUGINS" "DeskDot $DESKDOT encontrado, com as telas em $PLUGINS"
+
+  mkdir "$TMP/new"
+  if [ -n "$HERE" ]; then
+    cp -R "$HERE/plugins/homelab.py" "$HERE/plugins/homelab_screens" "$TMP/new/"
+  else
+    get homelab.zip "$TMP/homelab.zip"
+    "$PY" -m zipfile -e "$TMP/homelab.zip" "$TMP/new"
+  fi
+  chmod -R a+rX "$TMP"
+  as_owner env PYTHONDONTWRITEBYTECODE=1 "$PY" -W ignore - "$TMP/new" << 'EOF' ||
+import sys
+from pathlib import Path
+
+from deskdot.apps import load_plugins
+
+sys.exit(load_plugins(Path(sys.argv[1])) != ["homelab"])
+EOF
+    die "These screens do not work in DeskDot $DESKDOT. Nothing was changed." \
+      "Estas telas não funcionam no DeskDot $DESKDOT. Nada foi mudado."
+
+  mkdir -p "$CONF" "$DATA"
+  if same_screens && api up; then
+    say "The screens are already the ones of $VERSION." "As telas já são as da $VERSION."
+  else
+    rm -rf "$DATA/previous"
+    mkdir "$DATA/previous"
+    for PART in homelab.py homelab_screens; do
+      [ ! -e "$PLUGINS/$PART" ] || cp -R "$PLUGINS/$PART" "$DATA/previous/"
+    done
+    SWAPPING=1
+    systemctl stop "$SERVICE"
+    put "$TMP/new"
+    systemctl start "$SERVICE"
+    wait_for up || exit 1 # finish() puts everything back
+    SWAPPING=
+    say "Screens of $VERSION installed. The previous ones are in $DATA/previous" \
+      "Telas da $VERSION instaladas. As anteriores estão em $DATA/previous"
+  fi
+  printf 'LANGUAGE=%s\nVERSION=%s\n' "$TONGUE" "$VERSION" > "$CONF/panel.conf"
+
+  if [ -z "$(api address)" ]; then
+    [ -z "$FIRST" ] || api language "$TONGUE" || :
+    connect_kuma
+  fi
+  say "Done. Now add the screens you want to the playlist, in the DeskDot studio.
+To show the numbers of a server, run this script there with: server" \
+    "Pronto. Agora ponha as telas que quiser na playlist, no painel do DeskDot.
+Para mostrar os números de um servidor, rode este script nele com: server"
+}
+
+connect_kuma() {
+  while :; do
+    ask HOMELAB_KUMA "Uptime Kuma status page, such as http://kuma.local:3001/status/default (Enter = later)" \
+      "Página de status do Uptime Kuma, como http://kuma.local:3001/status/default (Enter = depois)" ""
+    [ -n "$ANSWER" ] || return 0
+    URL=${ANSWER%/} SLUG=default
+    case $URL in *://*) ;; *) URL=http://$URL ;; esac
+    case $URL in */status/*) SLUG=${URL##*/status/} URL=${URL%/status/*} ;; esac
+    if MONITORS=$(api kuma "$URL" "$SLUG" 2>&1); then break; fi
+    say "I could not read that status page. Is it public?" "Não consegui ler essa página de status. Ela é pública?"
+    printf '%s\n' "$MONITORS" | tail -n 1
+    [ -n "$TTY" ] && [ -z "${HOMELAB_KUMA:-}" ] || return 0
+  done
+  MONITOR=$(printf '%s\n' "$MONITORS" | grep -ixm 1 internet || :)
+  if [ -z "$MONITOR" ]; then
+    printf '%s\n' "$MONITORS" | sed 's/^/  /'
+    ask HOMELAB_MONITOR "Which one shows if your internet is up? (Enter = none)" \
+      "Qual deles mostra se a internet está no ar? (Enter = nenhum)" ""
+    MONITOR=$(printf '%s\n' "$MONITORS" | grep -ixFm 1 -e "$ANSWER" || :)
+    [ -z "$ANSWER" ] || [ -n "$MONITOR" ] || say "There is no \"$ANSWER\" in that page." "Não há \"$ANSWER\" nessa página."
+  fi
+  api setup "$URL" "$SLUG" "$MONITOR" ||
+    die "DeskDot did not take that address. Set it in the studio." "O DeskDot não aceitou esse endereço. Preencha no painel."
+  say "Status, Internet, Clock and Anomaly are connected to Uptime Kuma." \
+    "Status, Internet, Clock e Anomaly ligadas ao Uptime Kuma."
+}
+
+allow_server() {
+  NAME=${1:-} KEY=${2:-}
+  { valid_name "$NAME" && printf '%s\n' "$KEY" | grep -qxE 'ssh-ed25519 [A-Za-z0-9+/=]{60,80}'; } ||
+    die "Copy the whole line that the server showed." "Copie a linha inteira que o servidor mostrou."
+  find_deskdot
+  api up || die "Install the screens here first." "Instale antes as telas aqui."
+  KEYS=$DATA/.ssh/authorized_keys FILE=$DATA/numbers/$NAME
+  if grep -qs " homelab-$NAME\$" "$KEYS" && ! grep -qF " $KEY homelab-$NAME" "$KEYS"; then
+    agree "There is already a server called $NAME here. Replace it?" "Já existe um servidor chamado $NAME aqui. Trocar?" n ||
+      die "Nothing was changed. On the new server, choose another name." "Nada foi mudado. No servidor novo, escolha outro nome."
+  fi
+  id "$ACCOUNT" > /dev/null 2>&1 || {
+    useradd --system --home-dir "$DATA" --shell /bin/sh "$ACCOUNT"
+    usermod -p '*' "$ACCOUNT" # no password works, and it is not a locked account, which SSH may refuse
+  }
+  mkdir -p "$DATA/numbers" "$DATA/.ssh"
+  chown "$ACCOUNT:" "$DATA/numbers"
+  [ ! -f "$KEYS" ] || sed -i -e "/ homelab-$NAME\$/d" -e "\\| $KEY |d" "$KEYS"
+  # this key can only write one small file, and the folder of the keys belongs to root
+  printf 'restrict,command="umask 022; head -c 20000 > %s.new && mv -f %s.new %s.json" %s homelab-%s\n' \
+    "$FILE" "$FILE" "$FILE" "$KEY" "$NAME" >> "$KEYS"
+  say "$NAME can send its numbers now." "$NAME já pode enviar os números."
+  SHOWN=$(api point "$NAME" "$FILE.json" | tr '\n' ' ')
+  if [ -n "$SHOWN" ]; then
+    say "These screens show it: $SHOWN" "Estas telas mostram ele: $SHOWN"
+  else
+    say "Your screens already had other files. To show this one, use $FILE.json" \
+      "Suas telas já tinham outros arquivos. Para mostrar este, use $FILE.json"
+  fi
+  systemctl is-active -q ssh sshd ssh.socket sshd.socket ||
+    say "SSH is off here, and the numbers come through it. Install and turn on: openssh-server" \
+      "O SSH está desligado aqui, e os números chegam por ele. Instale e ligue: openssh-server"
+  LIMITS=$(sshd -T 2> /dev/null | grep -iE '^(allowusers|allowgroups) ' || :)
+  case $LIMITS in
+    "" | *"$ACCOUNT"*) ;;
+    *) say "Your SSH only accepts some users. Add $ACCOUNT to: $LIMITS" \
+      "Seu SSH só aceita alguns usuários. Inclua $ACCOUNT em: $LIMITS" ;;
+  esac
+}
+
+# ---------------------------------------------------------------- on a server
+valid_name() { printf '%s\n' "$1" | grep -qxE '[a-z0-9][a-z0-9-]{0,19}'; }
+
+send() {
+  # shellcheck disable=SC2029,SC2086 # one word for each option
+  "$LIB/host-metrics.sh" "$DISK" "$BACKUPS" | ssh $OPTIONS "$ACCOUNT@$PANEL"
+}
+
+install_server() {
+  command -v ssh > /dev/null || die "Install the SSH client first: openssh-client" "Instale antes o SSH: openssh-client"
+  [ -f "$CONF/server.conf" ] || ask_language
+  PANEL=$(saved PANEL server)
+  [ -n "$PANEL" ] || [ ! -f "$CONF/panel.conf" ] || PANEL=localhost
+  ask HOMELAB_PANEL "Address of the DeskDot machine" "Endereço da máquina do DeskDot" "$PANEL"
+  PANEL=$ANSWER
+  printf '%s\n' "$PANEL" | grep -qxE '[A-Za-z0-9][A-Za-z0-9.:-]*' ||
+    die "I need its name or IP address." "Preciso do nome ou do endereço IP dela."
+  NAME=$(saved NAME server)
+  ask HOMELAB_NAME "Short name of this server" "Nome curto deste servidor" \
+    "${NAME:-$(uname -n | cut -d. -f1 | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9-' | cut -c1-20)}"
+  NAME=$(printf '%s' "$ANSWER" | tr '[:upper:]' '[:lower:]')
+  valid_name "$NAME" || die "Use up to 20 letters, numbers and dashes." "Use até 20 letras, números e traços."
+  BACKUPS=$(saved BACKUPS server)
+  [ -n "$BACKUPS" ] || [ -f "$CONF/server.conf" ] || [ ! -d /var/lib/vz/dump ] || BACKUPS='/var/lib/vz/dump/*.zst'
+  ask HOMELAB_BACKUPS "Backup files, to show when the last one was made (- = none)" \
+    "Arquivos de backup, para mostrar quando foi o último (- = nenhum)" "${BACKUPS:--}"
+  BACKUPS=${ANSWER#-}
+  DISK=${HOMELAB_DISK:-$(saved DISK server)}
+  DISK=${DISK:-/}
+
+  get scripts/host-metrics.sh "$TMP/host-metrics.sh"
+  get scripts/disk-health.sh "$TMP/disk-health.sh"
+  mkdir -p "$LIB" "$CONF"
+  install -m 755 "$TMP/host-metrics.sh" "$LIB/host-metrics.sh"
+  if real_disks; then install -m 755 "$TMP/disk-health.sh" "$LIB/disk-health.sh"; else rm -f "$LIB/disk-health.sh"; fi
+  WAS=$(saved NAME server)
+  if [ -n "$WAS" ] && [ "$WAS" != "$NAME" ]; then
+    rm -f "$CONF/key" "$CONF/key.pub" # the DeskDot machine knows the old name by this key
+    say "To take the old name away, on the DeskDot machine, run this script with: remove $WAS" \
+      "Para tirar o nome antigo, na máquina do DeskDot, rode este script com: remove $WAS"
+  fi
+  [ -f "$CONF/key" ] || ssh-keygen -q -t ed25519 -N '' -C "homelab-$NAME" -f "$CONF/key"
+  # read at each run: a change here works right away
+  printf 'LANGUAGE=%s\nVERSION=%s\nPANEL=%s\nNAME=%s\nDISK=%s\nBACKUPS=%s\n' \
+    "$TONGUE" "$VERSION" "$PANEL" "$NAME" "$DISK" "$BACKUPS" > "$CONF/server.conf"
+  OPTIONS="-T -i $CONF/key -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=5"
+  # the first answer from that address is the one it trusts from now on
+  OPTIONS="$OPTIONS -o UserKnownHostsFile=$CONF/known_hosts -o StrictHostKeyChecking=accept-new"
+  rm -f "$CONF/known_hosts"
+
+  pair
+  write_units
+  systemctl daemon-reload
+  systemctl enable -q --now homelab-screens.timer
+  systemctl start homelab-screens.service ||
+    die "The first send failed. See: journalctl -u homelab-screens" \
+      "O primeiro envio falhou. Veja: journalctl -u homelab-screens"
+  say "Done: $NAME sends its numbers every 30 seconds. To change the disk or the backups, edit $CONF/server.conf" \
+    "Pronto: $NAME envia os números a cada 30 segundos. Para mudar o disco ou os backups, edite $CONF/server.conf"
+  if systemctl is-enabled -q homelab-metrics.timer 2> /dev/null; then
+    say "The one you set up by hand is still on. To turn it off: systemctl disable --now homelab-metrics.timer" \
+      "O que você configurou na mão continua ligado. Para desligar: systemctl disable --now homelab-metrics.timer"
+  fi
+}
+
+real_disks() { # a virtual machine has none to look after
+  systemd-detect-virt -q 2> /dev/null && return 1
+  lsblk -dnro NAME 2> /dev/null | grep -qE '^(sd|nvme)' || return 1
+  command -v smartctl > /dev/null && return 0
+  if command -v apt-get > /dev/null &&
+    agree "Install smartmontools, to show the health of the disks?" \
+      "Instalar o smartmontools, para mostrar a saúde dos discos?" y; then
+    install_smartmontools > /dev/null || { apt-get update -qq && install_smartmontools > /dev/null; } || :
+  fi
+  command -v smartctl > /dev/null && return 0
+  say "Without smartmontools, the health of the disks is left out." "Sem o smartmontools, a saúde dos discos fica de fora."
+  return 1
+}
+
+install_smartmontools() { DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends smartmontools; }
+
+pair() {
+  WHY=$(send 2>&1) && return 0
+  PUBLIC=$(cut -d' ' -f1,2 "$CONF/key.pub")
+  if [ "$PANEL" = localhost ] && [ -f "$CONF/panel.conf" ]; then
+    allow_server "$NAME" "$PUBLIC"
+    WHY=$(send 2>&1) && return 0
+    die "$WHY" "$WHY"
+  fi
+  if [ -n "$HERE" ]; then LINE="sh install.sh"; else LINE="curl -fsSL $FILES/install.sh | sudo sh -s"; fi
+  say "
+On the DeskDot machine, paste this line, whole (as root, leave out sudo):
+" "
+Na máquina do DeskDot, cole esta linha inteira (como root, tire o sudo):
+"
+  printf "%s allow %s '%s'\n\n" "$LINE" "$NAME" "$PUBLIC"
+  say "Waiting for it. To stop, press Ctrl+C; you can run this again later." \
+    "Esperando. Para parar, aperte Ctrl+C; dá para rodar de novo depois."
+  LEFT=${HOMELAB_WAIT:-900}
+  SAID=
+  while [ "$LEFT" -gt 0 ]; do
+    sleep 3
+    LEFT=$((LEFT - 5)) # a send takes 2 seconds
+    WHY=$(send 2>&1) && return 0
+    case $WHY in
+      *"Permission denied"* | "$SAID") ;;
+      *) printf '  %s\n' "$WHY" && SAID=$WHY ;; # such as a wrong address or a firewall
+    esac
+  done
+  die "It was not allowed yet. Run this again after pasting that line." \
+    "Ainda não foi autorizado. Rode de novo depois de colar a linha."
+}
+
+write_units() {
+  cat > "$UNIT.service" << EOF
+[Unit]
+Description=Send the numbers of this server to the DeskDot screens
+After=network-online.target
+
+[Service]
+Type=oneshot
+TimeoutStartSec=30
+EnvironmentFile=$CONF/server.conf
+ExecStart=/bin/sh -c '$LIB/host-metrics.sh "\$\$DISK" "\$\$BACKUPS" | ssh $OPTIONS $ACCOUNT@"\$\$PANEL"'
+EOF
+  cat > "$UNIT.timer" << EOF
+[Unit]
+Description=Send the numbers of this server every 30 seconds
+
+[Timer]
+OnBootSec=60
+OnUnitActiveSec=30
+AccuracySec=1
+
+[Install]
+WantedBy=timers.target
+EOF
+}
+
+# ---------------------------------------------------------------- taking it away
+remove_server() {
+  KEYS=$DATA/.ssh/authorized_keys FILE=$DATA/numbers/$1
+  if ! valid_name "$1" || ! grep -qs " homelab-$1\$" "$KEYS"; then
+    die "There is no server called $1 here." "Não há um servidor chamado $1 aqui."
+  fi
+  OWN=$(cut -d' ' -f2 "$CONF/key.pub" 2> /dev/null || :) # this machine can be one of its servers
+  [ -z "$OWN" ] || ! grep -qF " $OWN homelab-$1" "$KEYS" || stop_sending
+  sed -i "/ homelab-$1\$/d" "$KEYS"
+  rm -f "$FILE.json" "$FILE.new"
+  find_deskdot
+  api forget "$FILE.json" || :
+  say "$1 can no longer send its numbers." "$1 não pode mais enviar os números."
+}
+
+remove_account() { # its last login takes a few seconds to end
+  TRY=0
+  while id "$ACCOUNT" > /dev/null 2>&1 && [ "$TRY" -lt 15 ]; do
+    loginctl terminate-user "$ACCOUNT" 2> /dev/null || :
+    userdel "$ACCOUNT" 2> /dev/null || sleep 1
+    TRY=$((TRY + 1))
+  done
+}
+
+stop_sending() {
+  systemctl disable -q --now homelab-screens.timer || :
+  rm -f "$UNIT.service" "$UNIT.timer"
+  systemctl daemon-reload
+  rm -rf "$LIB" "$CONF/server.conf" "$CONF/key" "$CONF/key.pub" "$CONF/known_hosts"
+}
+
+remove() {
+  if [ -n "${1:-}" ]; then
+    remove_server "$1"
+    return 0
+  fi
+  [ -d "$CONF" ] || die "This script installed nothing here." "Este script não instalou nada aqui."
+  agree "Remove what this script installed on this machine?" \
+    "Remover o que este script instalou nesta máquina?" n ||
+    die "Nothing was changed." "Nada foi mudado."
+  if [ -f "$CONF/server.conf" ]; then
+    NAME=$(saved NAME server)
+    stop_sending
+    [ -f "$CONF/panel.conf" ] || say "This server stopped sending. On the DeskDot machine, run this script with: remove $NAME" \
+      "Este servidor parou de enviar. Na máquina do DeskDot, rode este script com: remove $NAME"
+  fi
+  if [ -f "$CONF/panel.conf" ]; then
+    if [ "$(of_service LoadState)" = loaded ]; then
+      find_deskdot
+      # shellcheck disable=SC2013 # a name has no spaces
+      for NAME in $(sed -n 's/.* homelab-//p' "$DATA/.ssh/authorized_keys" 2> /dev/null); do
+        api forget "$DATA/numbers/$NAME.json" || : # its file goes away too
+      done
+      systemctl stop "$SERVICE"
+      rm -rf "$PLUGINS/homelab.py" "$PLUGINS/homelab_screens"
+      systemctl start "$SERVICE"
+    fi
+    remove_account
+    rm -rf "$DATA" "$CONF/panel.conf"
+    say "Screens removed. DeskDot keeps their settings, in case you install them again." \
+      "Telas removidas. O DeskDot guarda os ajustes delas, caso você instale de novo."
+  fi
+  rmdir "$CONF" 2> /dev/null || :
+}
+
+# ---------------------------------------------------------------- the start
+main() {
+  TMP='' SWAPPING='' HERE='' TTY=''
+  umask 022
+  choose_language
+  [ "$(id -u)" = 0 ] || die "Run this as root, or with sudo." "Rode como root, ou com sudo."
+  command -v systemctl > /dev/null || die "This needs a Linux with systemd." "Isto precisa de um Linux com systemd."
+  if (: < /dev/tty) 2> /dev/null; then TTY=1; fi
+  # from a copy of the project, use that copy instead of downloading
+  case $0 in
+    install.sh | */install.sh)
+      HERE=$(cd "$(dirname "$0")" && pwd)
+      [ -f "$HERE/plugins/homelab.py" ] || HERE=
+      ;;
+  esac
+  TMP=$(mktemp -d)
+  trap finish EXIT
+  trap 'exit 1' INT TERM HUP
+  case ${1:-} in
+    "") install_screens ;;
+    server) install_server ;;
+    allow) allow_server "${2:-}" "${3:-}" ;;
+    remove) remove "${2:-}" ;;
+    *) die "Use: install.sh [server | allow NAME KEY | remove [NAME]]" \
+      "Use: install.sh [server | allow NOME CHAVE | remove [NOME]]" ;;
+  esac
+}
+
+main "$@" # the last line: a download cut in half does nothing
